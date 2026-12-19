@@ -1,0 +1,14 @@
+{
+  "name": "GSEOG LAB — 실용 웹앱·게임 허브",
+  "short_name": "GSEOG LAB",
+  "description": "설치 없이 바로 쓰는 무료 실용 앱·게임 13종을 한곳에.",
+  "lang": "ko",
+  "start_url": "https://j41945732-a11y.github.io/",
+  "display": "standalone",
+  "background_color": "#F4F1E8",
+  "theme_color": "#1F5B47",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "adsense": {
+    "client": ""
+  },
+  "adfit": {
+    "topUnit": "",
+    "bottomUnit": ""
+  },
+  "coupang": {
+    "bannerUrl": "",
+    "bannerText": "",
+    "products": [
+      { "title": "", "url": "" },
+      { "title": "", "url": "" },
+      { "title": "", "url": "" }
+    ]
+  },
+  "support": {
+    "kakaoPay": "",
+    "toss": "",
+    "buymeacoffee": ""
+  }
+}
