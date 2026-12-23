@@ -1,7 +1,7 @@
 {
   "name": "GSEOG LAB — 실용 웹앱·게임 허브",
   "short_name": "GSEOG LAB",
-  "description": "설치 없이 바로 쓰는 무료 실용 앱·게임 13종을 한곳에.",
+  "description": "설치 없이 바로 쓰는 무료 실용 앱·게임 8종을 한곳에.",
   "lang": "ko",
   "start_url": "https://j41945732-a11y.github.io/",
   "display": "standalone",

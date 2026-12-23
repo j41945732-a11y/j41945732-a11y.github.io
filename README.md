@@ -1,6 +1,6 @@
 # GSEOG LAB — 통합 포털 허브 (`j41945732-a11y.github.io`)
 
-무료 실용 웹앱·게임 16종을 한곳에 모은 모바일 우선 런처 허브입니다.
+무료 실용 웹앱·게임 8종을 한곳에 모은 모바일 우선 런처 허브입니다.
 GitHub Pages User site(`main` 브랜치 루트)로 `https://j41945732-a11y.github.io/` 에 서빙됩니다.
 
 ## 구성
@@ -9,17 +9,17 @@ GitHub Pages User site(`main` 브랜치 루트)로 `https://j41945732-a11y.githu
 | --- | --- |
 | `index.html` | 단일 파일 허브 (외부 의존성 0, CSS/JS 인라인) |
 | `robots.txt` | 크롤링 허용 + sitemap 위치 |
-| `sitemap.xml` | 허브 + 하위 앱 16개 URL |
+| `sitemap.xml` | 허브 + 하위 앱 8개 URL |
 | `monetization-config.json` | 수익화 설정 기본 템플릿(빈 값) |
 | `og-image.png` | OpenGraph/Twitter 1200×630 카드 이미지 |
 | `manifest.webmanifest`, `icon.svg` | PWA 메타 |
-| `version.json` | 빌드 태그(`2026-12-20b`) |
+| `version.json` | 빌드 태그(`2026-12-24`) |
 
 ## 기능
 
 - **런처 UX**: 카테고리 필터(전체/★즐겨찾기/실용 앱/게임/크리에이티브) + 검색 + 즐겨찾기(★) + 최근 실행 기록 — 모두 `localStorage`(`gseog-hub.v1`)에 저장
 - **테마 3종**: 낮(day) / 노을(sunset) / 밤(night) — 헤더 버튼으로 전환, 새로고침 후 유지
-- **SEO**: title·description·canonical·OpenGraph·Twitter 카드·JSON-LD(WebSite + ItemList 16종)·`robots.txt`·`sitemap.xml`·`?q=` 검색어 프리필
+- **SEO**: title·description·canonical·OpenGraph·Twitter 카드·JSON-LD(WebSite + ItemList 8종)·`robots.txt`·`sitemap.xml`·`?q=` 검색어 프리필
 - **수익화 슬롯 & 설정 패널**: 우측 상단 톱니(⚙) 또는 `?admin=1`
   - Google AdSense Publisher ID(`ca-pub-…`) → 상·하단 슬롯에 `<ins class="adsbygoogle">` + 로더 삽입
   - Kakao AdFit Unit ID(상단/하단) → `<ins class="kakao_ad_area">` + `ba.min.js` 로더
