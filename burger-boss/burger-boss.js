@@ -867,16 +867,18 @@
   const CAM = {
     overview: { p: new THREE.Vector3(0, 1.95, 1.92), l: new THREE.Vector3(0, 1.41, 0.05) },
     grill: { p: new THREE.Vector3(-0.76, 1.42, 0.98), l: new THREE.Vector3(-1.10, 0.99, 0.14) },
-    assemble: { p: new THREE.Vector3(-0.14, 1.38, 1.05), l: new THREE.Vector3(-0.14, 0.99, 0.26) },
+    assemble: { p: new THREE.Vector3(-0.15, 1.70, 1.45), l: new THREE.Vector3(-0.15, 0.98, 0.22) },
     fry: { p: new THREE.Vector3(1.12, 1.38, 1.05), l: new THREE.Vector3(1.12, 0.99, 0.25) },
     serve: { p: new THREE.Vector3(0.32, 1.36, 0.32), l: new THREE.Vector3(0.30, 1.02, -1.2) },
   };
   let camFocus = 'overview';
   const camCur = { p: CAM.overview.p.clone(), l: CAM.overview.l.clone() };
-  function setFocus(name) {
-    camFocus = (camFocus === name) ? 'overview' : name;
+  function setFocus(name, silent) {
+    if (!CAM[name] || name === 'overview') return;
+    camFocus = name;
     document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.dataset.f === camFocus));
-    sfx('click');
+    if (!silent) sfx('click');
+    updateRecipeStrip(true);
   }
   function updateCamera(dt) {
     const tgt = CAM[camFocus] || CAM.overview;
@@ -891,8 +893,8 @@
      ============================================================ */
   const ANCHORS = [];
   const _v3 = new THREE.Vector3();
-  function addAnchor(el, x, y, z, show, top) {
-    ANCHORS.push({ el: el, pos: new THREE.Vector3(x, y, z), show: show, top: !!top });
+  function addAnchor(el, x, y, z, show, top, safe) {
+    ANCHORS.push({ el: el, pos: new THREE.Vector3(x, y, z), show: show, top: !!top, safe: !!safe });
   }
   function addDynAnchor(el, getPos, show, top, ref) {
     ANCHORS.push({ el: el, getPos: getPos, show: show, top: !!top, ref: ref || null });
@@ -913,8 +915,14 @@
       if (a.ref && a.ref.w) {
         const hw = a.ref.w / 2 + 4, hh = a.ref.h / 2 + 2;
         const fs = parseFloat(document.documentElement.style.fontSize) || 16;
-        const topY = fs * 5.1, botY = h - fs * 3.3;
+        const topY = fs * (a.ref.top || 5.1), botY = h - fs * 3.3;
         x = clamp(x, hw + 4, w - hw - 4);
+        y = clamp(y, topY + hh, Math.max(topY + hh, botY - hh));
+      } else if (a.safe) {
+        const fs = parseFloat(document.documentElement.style.fontSize) || 16;
+        const hw = fs * 1.3 + 4, hh = fs * 1.3;
+        const topY = fs * 5.1, botY = h - fs * 3.3;
+        x = clamp(x, hw + 2, w - hw - 2);
         y = clamp(y, topY + hh, Math.max(topY + hh, botY - hh));
       }
       a.el.style.transform = 'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px) translate(-50%,' + (a.top ? '-100%' : '-50%') + ')';
@@ -932,28 +940,38 @@
     document.querySelectorAll('.tab').forEach(t => { TAB_EL[t.dataset.f] = t; });
     BUB = [EL.bub0].map(el => ({ el: el, key: null, bar: null }));
 
-    for (let i = 0; i < 4; i++) addAnchor(RING_GRILL[i], K.grillX[i], 0.992, K.grillZ, () => G.started);
-    for (let i = 0; i < 2; i++) addAnchor(RING_FRY[i], K.fryX[i], 1.06, K.fryZ, () => G.started);
-    for (const b of K.bins) addAnchor(BIN_EL[b.ing], b.x, 1.14, b.z + 0.035, () => G.started);
-    addAnchor(EL.btnCola, K.colaX, 1.40, K.colaZ, () => G.started && !!G.up.menuCola);
-    addAnchor(EL.btnServe, K.trayX, 1.19, K.trayZ, () => G.started);
+    // Station-scoped buttons: only the active bottom tab's controls are shown.
+    const atGrill = () => G.started && camFocus === 'grill';
+    const atAssemble = () => G.started && camFocus === 'assemble';
+    const atFry = () => G.started && camFocus === 'fry';
+    const atServe = () => G.started && camFocus === 'serve';
+    for (let i = 0; i < 4; i++) addAnchor(RING_GRILL[i], K.grillX[i], 0.992, K.grillZ, atGrill);
+    for (let i = 0; i < 2; i++) addAnchor(RING_FRY[i], K.fryX[i], 1.06, K.fryZ, atFry);
+    for (const b of K.bins) addAnchor(BIN_EL[b.ing], b.x, 1.14, b.z + 0.035, atAssemble);
+    addAnchor(EL.btnCola, K.colaX, 1.40, K.colaZ, () => G.started && camFocus === 'serve' && !!G.up.menuCola, false, true);
+    addAnchor(EL.btnServe, 0.30, 1.12, K.trayZ, atServe);
     V.plateBtnEl = document.querySelector('.bin[data-ing="patty"]');
-    addAnchor(V.plateBtnEl, K.plateX, 1.06, K.plateZ + 0.035, () => G.started);
+    addAnchor(V.plateBtnEl, K.plateX, 1.06, K.plateZ + 0.035, () => G.started && (camFocus === 'assemble' || camFocus === 'grill'), false, true);
 
     addDynAnchor(BUB[0].el, () => {
       const o = G.queue[0]; if (!o || !o.obj) return null;
       const p = o.obj.group.position;
       return { x: p.x + 0.96, y: 1.62, z: p.z + 0.10 };
-    }, () => G.started && !!G.queue[0] && !!G.queue[0].obj, false, BUB[0]);
+    }, () => G.started && camFocus !== 'assemble' && !!G.queue[0] && !!G.queue[0].obj, false, BUB[0]);
     const chipEls = { grill: EL.chipGrill, fry: EL.chipFry, assemble: EL.chipAssemble, counter: EL.chipCounter };
+    // per-role offsets so the right-side 튀김 / 카운터 chips don't sit on top of each other
+    const chipOff = { grill: [0.30, 1.36], assemble: [0.30, 1.36], fry: [0.20, 1.52], counter: [0.30, 1.18] };
+    // each staff chip belongs to its own station tab (serve tab = counter staff)
+    const chipStation = { grill: 'grill', assemble: 'assemble', fry: 'fry', counter: 'serve' };
     for (const role of STAFF_ORDER) {
       const chip = chipEls[role];
-      chip._ref = { w: 0, h: 0 };
+      const off = chipOff[role] || [0.30, 1.36];
+      chip._ref = { w: 0, h: 0, top: 5.6 };
       addDynAnchor(chip, () => {
         const c = V.staff[role]; if (!c) return null;
         const p = c.group.position;
-        return { x: p.x + 0.30, y: 1.36, z: p.z + 0.04 };
-      }, () => G.started && !!V.staff[role], false, chip._ref);
+        return { x: p.x + off[0], y: off[1], z: p.z + 0.04 };
+      }, () => G.started && !!V.staff[role] && camFocus === chipStation[role], false, chip._ref);
     }
   }
 
@@ -1259,6 +1277,7 @@
     G.board.stack = [];
     const g = boardGroup;
     resetBoardGroup();
+    scene.add(g); // keep the finished burger in the scene so it can fly to (and show on) the tray
     const to = new THREE.Vector3(K.trayBurger[0], 0.955, K.trayBurger[1]);
     flyTo(g, to, 0.34, () => { g.scale.setScalar(0.86); V.trayBurger = g; }, 0.86);
     sfx('complete');
@@ -1568,7 +1587,7 @@
 
   function updateRecipeStrip(force) {
     const o = activeOrder();
-    if (!o || !G.started) {
+    if (!o || !G.started || camFocus !== 'assemble') {
       if (force || ui.stripKey !== 'none') { ui.stripKey = 'none'; EL.recipeStrip.classList.add('hidden'); }
       return;
     }
@@ -1666,7 +1685,7 @@
     const ready = !!(o && canServeOrder(o));
     EL.btnServe.classList.toggle('ready', ready);
     EL.btnServe.classList.toggle('empty', !ready);
-    EL.btnTrayTrash.classList.toggle('hidden', !(G.started && !trayEmpty()));
+    EL.btnTrayTrash.classList.toggle('hidden', !(G.started && camFocus === 'serve' && !trayEmpty()));
     const colaBtn = EL.btnCola;
     const colaShow = !!(G.started && G.up.menuCola);
     if (ui.colaShow !== colaShow) { ui.colaShow = colaShow; colaBtn.classList.toggle('hidden', !colaShow); }
@@ -2063,6 +2082,7 @@
     EL.memoCopyBox.classList.add('hidden');
     memoRenderCtx(); memoRenderCats(); memoRenderList(); memoRenderConfirm(); updateMemoBadge();
     EL.memoWrap.classList.remove('hidden');
+    EL.memoBody.scrollTop = 0;
     memoFitVV();
     sfx('click');
   }
@@ -2271,6 +2291,7 @@
     initAudio();
     EL.titleScreen.classList.add('hidden');
     G.started = true;
+    setFocus('grill', true);
     applyMute();
     for (const role of STAFF_ORDER) if (G.staff[role].hired) spawnStaffModel(role);
     applyUnlocksVisual();
@@ -2400,6 +2421,7 @@
       } catch (e) { return { err: String(e) }; }
     },
     setTimeScale: function (m) { window.__bbTimeScale = m; },
+    setFocus: function (f) { setFocus(f, true); },
     hireAll: function () { for (const r of STAFF_ORDER) { G.staff[r].hired = true; spawnStaffModel(r); if (V.staff[r]) V.staff[r].pop = 1; } applyUnlocksVisual(); renderShop(); },
   };
 

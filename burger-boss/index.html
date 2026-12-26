@@ -48,7 +48,8 @@ button:active{filter:brightness(.94);}
 }
 #pillDay{padding-bottom:.05rem;}
 #dayFill{position:absolute; left:0; bottom:0; height:.22rem; width:0%; background:linear-gradient(90deg,#f2b63c,#e0673a);}
-.topC{position:absolute; left:50%; transform:translateX(-50%); top:calc(.5rem + env(safe-area-inset-top)); display:flex;}
+.topL{display:flex; align-items:center; gap:.3rem; min-width:0;}
+.topC{display:flex;}
 .topR{display:flex; align-items:center; gap:.3rem;}
 .pill.combo{transition:transform .15s;}
 .pill.combo.hot{background:linear-gradient(#fff0c2,#ffd772); border-color:#e08a1c; box-shadow:0 .14rem 0 rgba(120,70,10,.45), 0 0 .5rem rgba(255,190,60,.65);}
@@ -395,7 +396,7 @@ button:active{filter:brightness(.94);}
 #memoHead .t{flex:1; font-size:.98rem; font-weight:900; color:#3d2a15;}
 #memoCount{font-size:.66rem; font-weight:900; color:#ffe8b0; background:#3d2a15; border-radius:.5rem; padding:.12rem .5rem; white-space:nowrap;}
 #memoHeadClose{width:2.1rem; height:2.1rem; border-radius:.65rem; background:#3d2a15; color:#ffe8b0; font-size:.95rem; font-weight:900; flex:none;}
-#memoBody{flex:1; min-height:0; overflow-y:auto; -webkit-overflow-scrolling:touch; overscroll-behavior:contain; touch-action:pan-y; padding:0 .7rem .45rem;}
+#memoBody{flex:1; min-height:0; overflow-y:auto; -webkit-overflow-scrolling:touch; overscroll-behavior:contain; touch-action:pan-y; padding:.35rem .7rem .45rem;}
 #memoCtx{display:flex; flex-wrap:wrap; gap:.25rem; margin-bottom:.35rem;}
 #memoCtx span{font-size:.6rem; font-weight:900; padding:.14rem .4rem; border-radius:.5rem; background:#efe1c4; color:#5a4024; white-space:nowrap;}
 #memoCtx .ctxMain{background:#3d2a15; color:#ffe8b0;}
@@ -462,8 +463,10 @@ body.portrait #rotateOverlay{display:flex;}
 
 <div id="hud">
   <div id="topbar">
-    <div class="pill" id="pillDay"><span style="font-size:.86rem">🕥</span><span id="dayTxt">DAY 1 · 10:00</span><i id="dayFill"></i></div>
-    <div class="topC"><div class="pill cash" id="pillCash"><span class="won">₩</span><span id="cashTxt">₩0</span></div></div>
+    <div class="topL">
+      <div class="pill" id="pillDay"><span style="font-size:.86rem">🕥</span><span id="dayTxt">DAY 1 · 10:00</span><i id="dayFill"></i></div>
+      <div class="topC"><div class="pill cash" id="pillCash"><span class="won">₩</span><span id="cashTxt">₩0</span></div></div>
+    </div>
     <div class="topR">
       <div class="pill combo" id="pillCombo"><span>⭐</span><span id="comboTxt">COMBO x0</span></div>
       <button class="tb" id="btnShop" aria-label="알바 상점">🛠<span class="txt">상점</span></button>
