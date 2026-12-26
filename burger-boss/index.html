@@ -48,6 +48,13 @@ button:active{filter:brightness(.94);}
 }
 #pillDay{padding-bottom:.05rem;}
 #dayFill{position:absolute; left:0; bottom:0; height:.22rem; width:0%; background:linear-gradient(90deg,#f2b63c,#e0673a);}
+#pillDay.closing{border-color:#c27a26; background:linear-gradient(#ffeccb,#f8d395);}
+#pillClosing{
+  position:absolute; left:calc(.55rem + env(safe-area-inset-left)); top:calc(2.9rem + env(safe-area-inset-top));
+  height:2rem; padding:0 .72rem; font-size:.8rem;
+  background:linear-gradient(#ffe9c4,#f7cf8a); border-color:#c27a26; color:#5a3410;
+  box-shadow:0 .14rem 0 rgba(110,60,15,.4);
+}
 .topL{display:flex; align-items:center; gap:.3rem; min-width:0;}
 .topC{display:flex;}
 .topR{display:flex; align-items:center; gap:.3rem;}
@@ -93,6 +100,8 @@ button:active{filter:brightness(.94);}
   transition:transform .08s;
 }
 .ringbtn.perfect .ring{filter:drop-shadow(0 0 .2rem rgba(90,240,120,.95));}
+.ringbtn.staffcook .rlbl{background:rgba(84,88,94,.9); color:#eef2f5;}
+.ringbtn.staffcook .ringcore{border-color:rgba(228,234,240,.45);}
 .ringbtn.perfect .rlbl{background:#2e8f45; color:#fff; transform:translateX(-50%) scale(1.12);}
 .ringbtn.burnt .rlbl{background:#a52c24; color:#fff;}
 .ringbtn.locked .ringcore{display:none;}
@@ -182,6 +191,7 @@ button:active{filter:brightness(.94);}
 .serveBtn:active{transform:translateY(.12rem); box-shadow:none;}
 .serveBtn.ready{animation:readyPulse .8s infinite alternate; background:linear-gradient(#b8f08a,#4cc65a); border-color:#1f7a33; color:#0d3a18;}
 .serveBtn.empty{opacity:.72;}
+#btnServe.zfront{z-index:14;}
 .boardBtn{
   width:2.35rem; height:2.35rem; border-radius:.7rem; font-size:1.05rem; font-weight:900;
   background:linear-gradient(rgba(255,248,232,.94), rgba(250,232,200,.94));
@@ -232,6 +242,11 @@ button:active{filter:brightness(.94);}
   display:flex; align-items:center; gap:.15rem; padding:.1rem .4rem; border-radius:.7rem;
   background:rgba(48,30,14,.82); color:#ffe9b8; font-size:.62rem; font-weight:900; white-space:nowrap;
   border:.08rem solid rgba(255,220,150,.4);
+}
+.chip .cook{
+  display:inline-flex; align-items:center; padding:.06rem .28rem; border-radius:.45rem;
+  background:#6f6a63; color:#f4ecdd; font-size:.52rem; font-weight:900; line-height:1.1;
+  border:.05rem solid rgba(255,240,210,.25);
 }
 
 /* ---- floats ---- */
@@ -286,6 +301,14 @@ button:active{filter:brightness(.94);}
   content:''; position:absolute; top:.18rem; right:.32rem; width:.5rem; height:.5rem; border-radius:50%;
   background:#e04a3a; box-shadow:0 0 0 .1rem #fff2d0; animation:blink .5s infinite alternate;
 }
+.tab .tbusy{
+  display:none; position:absolute; top:-.36rem; right:-.08rem; align-items:center;
+  padding:.06rem .26rem; border-radius:.45rem; background:#77726a; color:#f7efe0;
+  font-size:.5rem; font-weight:900; line-height:1.15; white-space:nowrap; pointer-events:none;
+  border:.05rem solid rgba(255,240,210,.3);
+}
+.tab.busy .tbusy{display:flex;}
+.tab.alert .tbusy{display:none;}
 
 /* ---- toast ---- */
 #toast{
@@ -439,13 +462,16 @@ button:active{filter:brightness(.94);}
 .catChip.on{background:linear-gradient(#ffe08a,#f2b63c); border-color:#a8671b; color:#3d2712;}
 #memoText{
   display:block; width:100%; max-width:100%; box-sizing:border-box; min-width:0;
-  min-height:3.2rem; resize:none; border:.12rem solid #c9ad7d; border-radius:.7rem;
-  background:#fffaf0; padding:.4rem .55rem; font-family:inherit; font-size:max(16px, .82rem); line-height:1.45; color:#3d2a15; outline:none;
+  min-height:3.2rem; resize:none; border:.14rem solid #c9ad7d; border-radius:.7rem;
+  background:#fffdf7; padding:.4rem .55rem; font-family:inherit; font-size:max(16px, .9rem); line-height:1.45;
+  color:#241608; -webkit-text-fill-color:#241608; caret-color:#c0561a;
+  -webkit-appearance:none; appearance:none; outline:none;
   white-space:pre-wrap; word-break:break-word; overflow-wrap:anywhere; overflow-x:hidden; overflow-y:auto;
   -webkit-user-select:text; user-select:text; touch-action:auto;
 }
-#memoText:focus{border-color:#a8671b; box-shadow:0 0 0 .12rem rgba(242,182,60,.35);}
-#memoText::placeholder{color:#a28a68;}
+#memoText:focus{border-color:#a8671b; background:#fffefa; box-shadow:0 0 0 .14rem rgba(242,182,60,.45);}
+#memoText::placeholder{color:#a28a68; -webkit-text-fill-color:#a28a68;}
+#memoText::selection{background:#ffd772; color:#241608;}
 #memoText.shake{animation:shake .3s;}
 .memoSaveRow{display:flex; gap:.3rem; margin-top:.3rem;}
 #memoSave{flex:1; min-height:2.35rem; border-radius:.7rem; border:.12rem solid #a8671b; background:linear-gradient(#ffe08a,#f2b63c); box-shadow:0 .12rem 0 rgba(80,55,25,.4); font-weight:900; font-size:.8rem; color:#3d2a15;}
@@ -491,7 +517,9 @@ button:active{filter:brightness(.94);}
   .memoListTitle{margin-top:.1rem;}
   #memoFoot{padding:.3rem .6rem calc(.32rem + env(safe-area-inset-bottom));}
   #memoFoot button{min-height:2.05rem;}
-  #memoSheet.typing #memoCtx, #memoSheet.typing #memoCats{display:none;}
+  #memoWrap.typing{padding:calc(.22rem + env(safe-area-inset-top)) calc(.35rem + env(safe-area-inset-right)) .22rem calc(.35rem + env(safe-area-inset-left));}
+  #memoSheet.typing #memoCtx, #memoSheet.typing #memoCats, #memoSheet.typing .memoListTitle, #memoSheet.typing #memoList, #memoSheet.typing #memoFoot{display:none;}
+  #memoSheet.typing #memoText{font-size:max(16px, 1rem);}
 }
 
 /* rotate overlay */
@@ -533,6 +561,7 @@ body.portrait #rotateOverlay{display:flex;}
       <button class="tb" id="btnPause" aria-label="일시정지">⏸</button>
       <button class="tb" id="btnEnd" aria-label="오늘 마감">🌙</button>
     </div>
+    <div class="pill closing hidden" id="pillClosing"><span>🌙</span><span id="closingTxt">마감 · 남은 0명</span></div>
   </div>
 
   <div id="anchors">
@@ -557,7 +586,7 @@ body.portrait #rotateOverlay{display:flex;}
     <button class="wslot empty" data-w="1"><i class="wring"></i><b class="wemo">＋</b><span class="wlbl">빈 칸</span></button>
     <button class="wslot empty" data-w="2"><i class="wring"></i><b class="wemo">＋</b><span class="wlbl">빈 칸</span></button>
     <button id="btnCola" class="bigact hidden"><span class="bEmo">🥤</span><span class="bLbl">콜라</span><i class="prog"></i></button>
-    <button id="btnServe" class="serveBtn empty"><span>🛎️</span>서빙</button>
+    <button id="btnServe" class="serveBtn empty zfront"><span>🛎️</span>서빙</button>
   </div>
 
   <div id="bubbles">
@@ -565,10 +594,10 @@ body.portrait #rotateOverlay{display:flex;}
   </div>
 
   <div id="chips">
-    <div class="chip hidden" id="chipGrill">🔥 <span>그릴 알바</span></div>
-    <div class="chip hidden" id="chipFry">🍟 <span>튀김 알바</span></div>
-    <div class="chip hidden" id="chipAssemble">🍔 <span>조립 알바</span></div>
-    <div class="chip hidden" id="chipCounter">🧾 <span>카운터 알바</span></div>
+    <div class="chip hidden" id="chipGrill">🔥 <span>그릴 알바</span><b class="cook hidden">조리 중</b></div>
+    <div class="chip hidden" id="chipFry">🍟 <span>튀김 알바</span><b class="cook hidden">조리 중</b></div>
+    <div class="chip hidden" id="chipAssemble">🍔 <span>조립 알바</span><b class="cook hidden">조리 중</b></div>
+    <div class="chip hidden" id="chipCounter">🧾 <span>카운터 알바</span><b class="cook hidden">조리 중</b></div>
   </div>
   <div id="floats"></div>
 
@@ -583,10 +612,10 @@ body.portrait #rotateOverlay{display:flex;}
   <button id="btnTrayTrash" class="hidden">🧹 트레이 비우기</button>
 
   <div id="tabs">
-    <button class="tab" data-f="grill"><span class="tIco">🔥</span><span>그릴</span></button>
-    <button class="tab" data-f="assemble"><span class="tIco">🍔</span><span>조립</span></button>
-    <button class="tab" data-f="fry"><span class="tIco">🍟</span><span>튀김</span></button>
-    <button class="tab" data-f="serve"><span class="tIco">🛎️</span><span>서빙</span></button>
+    <button class="tab" data-f="grill"><span class="tIco">🔥</span><span>그릴</span><b class="tbusy">조리 중</b></button>
+    <button class="tab" data-f="assemble"><span class="tIco">🍔</span><span>조립</span><b class="tbusy">조리 중</b></button>
+    <button class="tab" data-f="fry"><span class="tIco">🍟</span><span>튀김</span><b class="tbusy">조리 중</b></button>
+    <button class="tab" data-f="serve"><span class="tIco">🛎️</span><span>서빙</span><b class="tbusy">조리 중</b></button>
   </div>
 
   <div id="toast"></div>
@@ -699,6 +728,6 @@ body.portrait #rotateOverlay{display:flex;}
 </div>
 
 <script src="three.min.js"></script>
-<script src="burger-boss.js"></script>
+<script src="burger-boss.js?v=20261227b"></script>
 </body>
 </html>
