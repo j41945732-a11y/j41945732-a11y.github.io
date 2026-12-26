@@ -522,6 +522,125 @@ button:active{filter:brightness(.94);}
   #memoSheet.typing #memoText{font-size:max(16px, 1rem);}
 }
 
+/* ================= v5: 별점 · 2호점 배지 ================= */
+#leftSub{
+  position:absolute; left:calc(.55rem + env(safe-area-inset-left)); top:calc(2.86rem + env(safe-area-inset-top));
+  display:flex; align-items:center; gap:.3rem; pointer-events:none;
+}
+.pill.small{height:1.6rem; padding:0 .5rem; border-radius:.95rem; font-size:.7rem; border-width:.12rem; box-shadow:0 .1rem 0 rgba(90,55,20,.34); gap:.18rem;}
+.pill.rating .star{color:#e08a1c; font-size:.78rem;}
+.pill.rating.top{background:linear-gradient(#fff3c4,#ffd772); border-color:#e09a1c;}
+.pill.branch{background:linear-gradient(#1c7a4c,#0f5132); border-color:#ffd166; color:#ffe9a8; box-shadow:0 .1rem 0 rgba(8,45,26,.5), 0 0 .45rem rgba(255,209,102,.45);}
+.tb .dot{position:absolute; top:-.28rem; right:-.28rem; width:.85rem; height:.85rem; border-radius:50%; background:#f2b63c; border:.12rem solid #fff6e2; box-shadow:0 0 .35rem rgba(255,190,60,.9); animation:blink .6s infinite alternate;}
+
+/* ================= v5: 🛵 배달 배지 · 드로어 ================= */
+#btnDeliv{
+  position:absolute; right:calc(.5rem + env(safe-area-inset-right)); top:50%; transform:translateY(-50%);
+  pointer-events:auto; width:4.7rem; height:3.3rem; padding:.2rem .2rem .42rem; border-radius:.95rem;
+  background:linear-gradient(#fff8e8,#ffe3a8); border:.16rem solid #c27a1c; box-shadow:0 .16rem 0 rgba(90,55,20,.42);
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:0; overflow:hidden;
+  animation:delivBob .9s infinite alternate; z-index:18;
+}
+#btnDeliv .dBike{font-size:1.15rem; line-height:1.1;}
+#btnDeliv .dTxt{font-size:.62rem; font-weight:900; color:#5a3410; line-height:1.1;}
+#btnDeliv .dSec{position:absolute; top:.12rem; right:.22rem; font-size:.52rem; font-weight:900; color:#a8341f; line-height:1;}
+#btnDeliv .dBar{position:absolute; left:0; right:0; bottom:0; height:.26rem; background:#e9d2a2;}
+#btnDeliv .dBar b{display:block; height:100%; width:100%; background:#3fae58;}
+#btnDeliv.low{border-color:#c0392b; background:linear-gradient(#ffe9df,#ffc7b3);}
+#btnDeliv.low .dBar b{background:#e04a3a;}
+#btnDeliv.ready{border-color:#1f7a33; background:linear-gradient(#d6f5c4,#7fd67f); box-shadow:0 .16rem 0 rgba(30,90,40,.45), 0 0 .6rem rgba(100,220,120,.85);}
+#btnDeliv.ready .dBar b{background:#1f7a33;}
+@keyframes delivBob{from{transform:translateY(-50%);}to{transform:translateY(-57%);}}
+
+#delivDrawer{
+  position:absolute; right:calc(.5rem + env(safe-area-inset-right)); bottom:calc(3.55rem + env(safe-area-inset-bottom));
+  pointer-events:auto; width:17.6rem; padding:.38rem .42rem .42rem; border-radius:.95rem;
+  background:linear-gradient(#fff8e8,#fbe6bd); border:.16rem solid #a8671b;
+  box-shadow:0 .3rem .9rem rgba(60,35,10,.45), 0 .14rem 0 rgba(55,30,10,.35);
+  display:flex; flex-direction:column; gap:.22rem; z-index:20;
+}
+body.deliv-open #btnTrayTrash{display:none !important;}
+/* 드로어가 열리면 배지는 드로어 왼쪽 옆으로 비켜나 겹치지 않음 */
+body.deliv-open #btnDeliv{right:calc(18.55rem + env(safe-area-inset-right)); top:auto; bottom:calc(3.55rem + env(safe-area-inset-bottom)); transform:none; animation:none;}
+body.deliv-open #btnDeliv:active{transform:scale(.94);}
+.ddHead{display:flex; align-items:center; gap:.3rem;}
+.ddTitle{flex:1; font-size:.8rem; font-weight:900; color:#3d2712;}
+.ddTime{font-size:.68rem; font-weight:900; color:#a8341f; background:#fff3d6; border:.08rem solid #e2b56a; border-radius:.5rem; padding:.06rem .34rem;}
+.ddTime b{font-size:.82rem;}
+.ddX{width:1.5rem; height:1.5rem; border-radius:.45rem; background:#3d2712; color:#ffe8b0; font-size:.7rem; font-weight:900; flex:none;}
+.ddItems{display:flex; gap:.22rem; flex-wrap:nowrap;}
+.ddItem{flex:1; min-width:0; display:flex; align-items:center; justify-content:center; gap:.12rem; height:1.62rem; padding:0 .2rem; border-radius:.55rem; background:#f3e3c4; border:.08rem solid #d9b06a; font-size:.6rem; font-weight:900; color:#7a5a30; white-space:nowrap; overflow:hidden;}
+.ddItem.ok{background:#d9f2d0; border-color:#6fb85f; color:#1f6a2e;}
+.ddItem.rdy{background:#fff0c2; border-color:#e08a1c; color:#8a4a10;}
+.ddItem b{font-size:.66rem;}
+.ddItem.na{opacity:.45; text-decoration:line-through;}
+.ddTimer i{display:block; height:.28rem; border-radius:.2rem; background:#e9d6b4; overflow:hidden;}
+.ddTimer b{display:block; height:100%; background:linear-gradient(90deg,#f2b63c,#e0673a); border-radius:.2rem;}
+.ddTimer.low b{background:#e04a3a;}
+.ddPay{display:flex; align-items:baseline; justify-content:space-between; gap:.3rem;}
+.ddPay b{font-size:1.05rem; font-weight:900; color:#b45309; line-height:1.1;}
+.ddPay em{font-style:normal; font-size:.56rem; font-weight:900; color:#3f8a4c; text-align:right; line-height:1.2;}
+.ddPrep{display:flex; align-items:center; gap:.25rem; font-size:.58rem; font-weight:900; color:#6b4a22; min-height:1.25rem;}
+.ddPrep span{flex:1; min-width:0; line-height:1.2;}
+.ddPrep.on{color:#8a3a10; background:#ffe9c4; border-radius:.45rem; padding:.1rem .3rem;}
+.ddPrep button{flex:none; height:1.25rem; padding:0 .4rem; border-radius:.42rem; border:.08rem solid #c0604d; background:#fbe4de; color:#8a2c1c; font-size:.56rem; font-weight:900;}
+.ddBtns{display:flex; gap:.3rem;}
+.ddBtn{flex:1; height:2.15rem; border-radius:.65rem; font-size:.74rem; font-weight:900; color:#3d2712; display:flex; align-items:center; justify-content:center; white-space:nowrap;}
+.ddBtn.pack{background:linear-gradient(#ffe08a,#f2b63c); border:.12rem solid #a8671b; box-shadow:0 .12rem 0 rgba(100,60,15,.45);}
+.ddBtn.ride{background:linear-gradient(#8be08a,#3fae58); border:.12rem solid #1f7a33; box-shadow:0 .12rem 0 rgba(20,80,35,.45); color:#0d3a18;}
+.ddBtn.ride.glow{animation:rideGlow .6s infinite alternate;}
+.ddBtn.dim{filter:grayscale(.55); opacity:.78;}
+.ddBtn:active{transform:translateY(.1rem); box-shadow:none;}
+@keyframes rideGlow{from{box-shadow:0 .12rem 0 rgba(20,80,35,.45), 0 0 .1rem rgba(120,240,130,.5);}to{box-shadow:0 .12rem 0 rgba(20,80,35,.45), 0 0 .55rem rgba(120,240,130,.95);}}
+
+/* ================= v5: 미션 · 2호점 확장 (상점 탭) ================= */
+.mTop{display:flex; flex-wrap:wrap; align-items:center; gap:.25rem; margin-bottom:.35rem;}
+.mStat{font-size:.64rem; font-weight:900; color:#6b4a22; background:#fff3da; border:.08rem solid #d9b06a; border-radius:.55rem; padding:.1rem .42rem; white-space:nowrap;}
+.mStat b{color:#b45309;}
+.mNudge{font-size:.62rem; font-weight:900; color:#1f6a2e; background:#d9f2d0; border:.08rem solid #6fb85f; border-radius:.55rem; padding:.1rem .42rem;}
+.mGrid{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.32rem;}
+.msn{display:flex; align-items:center; gap:.35rem; background:#fff3da; border:.12rem solid #d9b06a; border-radius:.8rem; padding:.28rem .35rem; min-width:0;}
+.msn.ready{background:#eaf7e2; border-color:#e08a1c; box-shadow:0 0 0 .08rem #ffd772 inset;}
+.msn.done{background:#eff8e6; border-color:#8fbf7a; opacity:.86;}
+.msnIco{width:1.95rem; height:1.95rem; border-radius:.62rem; flex:none; font-size:1.1rem; display:flex; align-items:center; justify-content:center; background:radial-gradient(circle at 35% 30%, #fff6dc, #f2d596); border:.1rem solid #d9b06a;}
+.msnInfo{flex:1; min-width:0;}
+.msnName{font-size:.72rem; font-weight:900; color:#3d2712; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+.msnBar{height:.3rem; border-radius:.2rem; background:#ead9b8; overflow:hidden; margin:.12rem 0 .08rem;}
+.msnBar i{display:block; height:100%; background:linear-gradient(90deg,#f2b63c,#4cc65a); border-radius:.2rem;}
+.msn.done .msnBar i{background:#4cc65a;}
+.msnProg{font-size:.54rem; font-weight:900; color:#8a6a45; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+.msnAct{flex:none;}
+.msnWait{font-size:.56rem; font-weight:900; color:#8a6a45; white-space:nowrap;}
+.msn .buyBtn{min-width:3.4rem; font-size:.58rem;}
+.msn .buyBtn em{font-size:.6rem;}
+.brCard{grid-column:1 / -1; display:flex; align-items:center; gap:.45rem; margin-top:.05rem; padding:.38rem .5rem; border-radius:.9rem; border:.14rem solid #c27a1c; background:linear-gradient(90deg,#fff3d6,#ffe6b0);}
+.brCard.open{border-color:#1f7a33; background:linear-gradient(90deg,#e3f6dc,#c8ecc4);}
+.brIco{width:2.5rem; height:2.5rem; border-radius:.75rem; flex:none; font-size:1.35rem; display:flex; align-items:center; justify-content:center; background:radial-gradient(circle at 35% 30%, #fff6dc, #f2b63c); border:.12rem solid #b97a25;}
+.brCard.open .brIco{background:radial-gradient(circle at 35% 30%, #eafff2, #3fae58); border-color:#1f7a33;}
+.brInfo{flex:1; min-width:0;}
+.brName{font-size:.8rem; font-weight:900; color:#3d2712; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+.brName span{font-size:.58rem; font-weight:900; color:#b45309; margin-left:.3rem;}
+.brCard.open .brName span{color:#1f7a33;}
+.brDesc{font-size:.58rem; font-weight:800; color:#7a5a30; margin-top:.06rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+.brReq{display:flex; gap:.3rem; margin-top:.16rem;}
+.brReq span{font-size:.56rem; font-weight:900; color:#a8341f; background:#fffaf0; border:.08rem solid #e2b56a; border-radius:.45rem; padding:.05rem .32rem; white-space:nowrap;}
+.brReq span.ok{color:#1f6a2e; border-color:#8fbf7a; background:#eff8e6;}
+.brAct{flex:none;}
+.brBuy{min-width:5.4rem;}
+.brBuy em{font-size:.66rem;}
+
+/* ================= v5: 영업 중 구매 잠금 · 재료비 경고 ================= */
+.lockNote{font-size:.64rem; font-weight:900; color:#8a2c1c; background:#fde9e3; border:.1rem solid #e3b3a6; border-radius:.6rem; padding:.22rem .45rem; margin-bottom:.38rem; line-height:1.3;}
+.lockNote b{color:#a8341f;}
+.lockNote.soft{color:#7a5a30; background:#fff3da; border-color:#e2b56a;}
+.lockNote.soft b{color:#b45309;}
+.buyBtn.lock{background:linear-gradient(#efe6d2,#dfd2b6); border-color:#b9a888; color:#7a6a4d; box-shadow:0 .1rem 0 rgba(90,70,40,.3); font-size:.58rem; filter:none; opacity:.92;}
+.buyBtn.lock em{color:#7a6a4d;}
+.pill.cash.neg{border-color:#c0392b; background:linear-gradient(#ffe9df,#ffd0c2);}
+.pill.cash.neg #cashTxt{color:#a8341f;}
+#btnDeliv.pop{animation:delivPop .5s ease-out;}
+@keyframes delivPop{0%{transform:translateY(-50%) scale(.5);}55%{transform:translateY(-52%) scale(1.22);}100%{transform:translateY(-50%) scale(1);}}
+
 /* rotate overlay */
 #rotateOverlay{
   position:fixed; inset:0; z-index:80; display:none; align-items:center; justify-content:center; text-align:center;
@@ -555,13 +674,18 @@ body.portrait #rotateOverlay{display:flex;}
     </div>
     <div class="topR">
       <div class="pill combo" id="pillCombo"><span>⭐</span><span id="comboTxt">COMBO x0</span></div>
-      <button class="tb" id="btnShop" aria-label="알바 상점">🛠<span class="txt">상점</span></button>
+      <button class="tb" id="btnShop" aria-label="알바 상점">🛠<span class="txt">상점</span><i id="shopDot" class="dot hidden"></i></button>
       <button class="tb" id="btnMemo" aria-label="불편 버그 메모">📝<span id="memoBadge" class="hidden">0</span></button>
       <button class="tb" id="btnSound" aria-label="소리 켜기 끄기">🔊</button>
       <button class="tb" id="btnPause" aria-label="일시정지">⏸</button>
-      <button class="tb" id="btnEnd" aria-label="오늘 마감">🌙</button>
+      <button class="tb" id="btnFull" aria-label="전체화면">⛶</button>
     </div>
     <div class="pill closing hidden" id="pillClosing"><span>🌙</span><span id="closingTxt">마감 · 남은 0명</span></div>
+  </div>
+
+  <div id="leftSub" class="hidden">
+    <div class="pill small rating" id="pillRating"><span class="star">★</span><span id="ratingTxt">4.5</span></div>
+    <div class="pill small branch hidden" id="pillBranch"><span>🏪</span><span>2호점</span></div>
   </div>
 
   <div id="anchors">
@@ -611,6 +735,10 @@ body.portrait #rotateOverlay{display:flex;}
 
   <button id="btnTrayTrash" class="hidden">🧹 트레이 비우기</button>
 
+  <!-- 🛵 배달 주문 (주문이 들어왔을 때만 보이는 콤팩트 배지) -->
+  <button id="btnDeliv" class="hidden" aria-label="배달 주문 열기"><span class="dBike">🛵</span><span class="dTxt">배달</span><span class="dSec" id="delivSec">50s</span><i class="dBar"><b id="delivBar"></b></i></button>
+  <div id="delivDrawer" class="hidden" role="dialog" aria-label="배달 주문"></div>
+
   <div id="tabs">
     <button class="tab" data-f="grill"><span class="tIco">🔥</span><span>그릴</span><b class="tbusy">조리 중</b></button>
     <button class="tab" data-f="assemble"><span class="tIco">🍔</span><span>조립</span><b class="tbusy">조리 중</b></button>
@@ -632,7 +760,7 @@ body.portrait #rotateOverlay{display:flex;}
       <div class="th"><b>3</b><span>🍟</span><em>감튀 튀기기</em></div>
       <div class="th"><b>4</b><span>🍽</span><em>트레이 서빙!</em></div>
     </div>
-    <div class="tSub">손님 주문을 맞춰 만들면 돈을 벌고,<br>알바를 고용하면 가게가 알아서 돌아가요!</div>
+    <div class="tSub">손님 주문을 맞춰 만들면 돈을 벌고,<br>알바를 고용하면 가게가 알아서 돌아가요!<br>🛵 배달 주문을 받고 🏪 2호점 드라이브스루까지 열어 보세요!</div>
     <button id="btnStart">▶ 영업 시작</button>
     <div id="startMeta">DAY 1 · 첫 출근</div>
     <div class="madeby">MADE BY 강석</div>
@@ -656,6 +784,7 @@ body.portrait #rotateOverlay{display:flex;}
     <div class="mTabs">
       <button id="shopTabStaff" class="mTab on">🧑‍🍳 알바 고용</button>
       <button id="shopTabGear" class="mTab">🔥 장비 · 메뉴</button>
+      <button id="shopTabMission" class="mTab">🎯 미션 · 확장</button>
     </div>
     <div id="shopBody" class="mBody"></div>
   </div>
@@ -669,9 +798,12 @@ body.portrait #rotateOverlay{display:flex;}
       <div class="sRow"><span>영업 시간</span><b>10:00 – 18:00</b></div>
       <div class="sRow"><span>서빙한 손님</span><b id="stServed">0명</b></div>
       <div class="sRow"><span>놓친 주문</span><b id="stMissed">0명</b></div>
+      <div class="sRow"><span>🛵 배달 완료</span><b id="stDeliv">0건</b></div>
       <div class="sSep"></div>
       <div class="sRow"><span>💰 매출</span><b id="stRev">₩0</b></div>
       <div class="sRow"><span>✨ 팁 · 콤보</span><b id="stTip">+₩0</b></div>
+      <div class="sRow"><span>🛵 배달 보너스</span><b id="stDelivPay">+₩0</b></div>
+      <div class="sRow minus"><span>🥬 재료비</span><b id="stIng">-₩0</b></div>
       <div class="sRow minus"><span>🧑‍🍳 알바 일당</span><b id="stWage">-₩0</b></div>
       <div id="stWageList" class="sWageList"></div>
       <div class="sSep"></div>
@@ -728,6 +860,6 @@ body.portrait #rotateOverlay{display:flex;}
 </div>
 
 <script src="three.min.js"></script>
-<script src="burger-boss.js?v=20261227b"></script>
+<script src="burger-boss.js?v=20261227c"></script>
 </body>
 </html>
