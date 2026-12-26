@@ -142,6 +142,38 @@ button:active{filter:brightness(.94);}
 .bigact .prog{position:absolute; left:0; bottom:0; height:.24rem; width:0%; background:#3fae58;}
 .bigact.pouring .prog{width:var(--p,0%);}
 
+/* ---- 감튀 보관대 slots ---- */
+.wslot{
+  width:2.5rem; height:2.5rem; border-radius:50%; position:relative; overflow:visible;
+}
+.wslot .wring{
+  position:absolute; inset:0; border-radius:50%; pointer-events:none;
+  border:.15rem dashed rgba(255,240,210,.55);
+  background:radial-gradient(closest-side, rgba(255,210,120,.06) 62%, rgba(255,190,80,.28) 100%);
+}
+.wslot .wemo{
+  position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+  font-size:.95rem; font-weight:900; color:#fff3d6; pointer-events:none;
+  text-shadow:0 .06rem 0 rgba(0,0,0,.35);
+}
+.wslot .wlbl{
+  position:absolute; top:calc(100% - .12rem); left:50%; transform:translateX(-50%);
+  font-size:.52rem; font-weight:900; white-space:nowrap; padding:.07rem .28rem; border-radius:.45rem;
+  background:rgba(48,30,14,.82); color:#ffe9b8; line-height:1.15; pointer-events:none;
+}
+.wslot.full .wemo{display:none;}
+.wslot.full .wring{
+  border-style:solid; border-color:#ffd772;
+  background:radial-gradient(closest-side, rgba(255,200,90,0) 55%, rgba(255,180,50,.45) 100%);
+  animation:warmPulse .8s infinite alternate;
+}
+.wslot.full .wlbl{background:#2e8f45; color:#fff;}
+.wslot.deny{animation:shake .28s;}
+@keyframes warmPulse{
+  from{box-shadow:0 0 .12rem rgba(255,200,70,.5), inset 0 0 .2rem rgba(255,180,60,.4);}
+  to{box-shadow:0 0 .6rem rgba(255,210,90,.95), inset 0 0 .34rem rgba(255,190,70,.7);}
+}
+
 .serveBtn{
   height:2.3rem; padding:0 .85rem; border-radius:1.2rem; display:flex; align-items:center; gap:.25rem;
   background:linear-gradient(#ffe08a,#f2b63c); border:.16rem solid #a8671b;
@@ -177,6 +209,8 @@ button:active{filter:brightness(.94);}
   background:#fffaf0; border-right:.16rem solid #b97a25; border-bottom:.16rem solid #b97a25;
   transform:rotate(45deg); border-radius:0 0 .22rem 0;
 }
+.fbub.dock::after{display:none;}
+.fbub.dock{width:10.2rem; padding:.34rem .5rem .38rem;}
 .fbub .frow{display:flex; justify-content:space-between; align-items:center; gap:.4rem;}
 .fbub .bname{font-size:.8rem; font-weight:900; color:#3d2712; white-space:nowrap;}
 .fbub .bprice{font-size:.74rem; font-weight:900; color:#b45309; white-space:nowrap;}
@@ -255,9 +289,9 @@ button:active{filter:brightness(.94);}
 
 /* ---- toast ---- */
 #toast{
-  position:absolute; left:50%; top:calc(3.35rem + env(safe-area-inset-top)); transform:translateX(-50%);
-  padding:.36rem .9rem; border-radius:1rem; background:rgba(48,30,14,.9); color:#ffe9b8;
-  font-size:.82rem; font-weight:900; white-space:nowrap; max-width:92vw; overflow:hidden; text-overflow:ellipsis;
+  position:absolute; left:50%; top:calc(3.25rem + env(safe-area-inset-top)); transform:translateX(-50%);
+  padding:.3rem .8rem; border-radius:1rem; background:rgba(48,30,14,.9); color:#ffe9b8;
+  font-size:.78rem; font-weight:900; white-space:nowrap; max-width:92vw; overflow:hidden; text-overflow:ellipsis;
   box-shadow:0 .16rem 0 rgba(0,0,0,.3); transition:opacity .25s; opacity:0; pointer-events:none; z-index:60;
 }
 #toast.on{opacity:1;}
@@ -388,9 +422,9 @@ button:active{filter:brightness(.94);}
   padding:calc(.4rem + env(safe-area-inset-top)) calc(.5rem + env(safe-area-inset-right)) calc(.4rem + env(safe-area-inset-bottom)) calc(.5rem + env(safe-area-inset-left));
 }
 #memoSheet{
-  width:min(32rem, 96vw); max-height:96vh; background:linear-gradient(#fdf5e3,#f3e5c7);
+  width:min(30rem, 96vw); max-height:100%; background:linear-gradient(#fdf5e3,#f3e5c7);
   border:.16rem solid var(--line2); border-radius:1.15rem; display:flex; flex-direction:column; overflow:hidden;
-  box-shadow:0 .5rem 1.6rem rgba(0,0,0,.45);
+  box-shadow:0 .5rem 1.6rem rgba(0,0,0,.45); min-height:0;
 }
 #memoHead{display:flex; align-items:center; gap:.45rem; padding:.5rem .7rem .3rem; flex:none;}
 #memoHead .t{flex:1; font-size:.98rem; font-weight:900; color:#3d2a15;}
@@ -404,8 +438,10 @@ button:active{filter:brightness(.94);}
 .catChip{min-height:1.85rem; padding:0 .5rem; border-radius:.65rem; border:.1rem solid #c9a55e; background:#fffaf0; font-size:.66rem; font-weight:900; color:#6b4a22;}
 .catChip.on{background:linear-gradient(#ffe08a,#f2b63c); border-color:#a8671b; color:#3d2712;}
 #memoText{
-  display:block; width:100%; min-height:3.9rem; resize:none; border:.12rem solid #c9ad7d; border-radius:.7rem;
-  background:#fffaf0; padding:.4rem .55rem; font-family:inherit; font-size:.8rem; line-height:1.45; color:#3d2a15; outline:none;
+  display:block; width:100%; max-width:100%; box-sizing:border-box; min-width:0;
+  min-height:3.2rem; resize:none; border:.12rem solid #c9ad7d; border-radius:.7rem;
+  background:#fffaf0; padding:.4rem .55rem; font-family:inherit; font-size:max(16px, .82rem); line-height:1.45; color:#3d2a15; outline:none;
+  white-space:pre-wrap; word-break:break-word; overflow-wrap:anywhere; overflow-x:hidden; overflow-y:auto;
   -webkit-user-select:text; user-select:text; touch-action:auto;
 }
 #memoText:focus{border-color:#a8671b; box-shadow:0 0 0 .12rem rgba(242,182,60,.35);}
@@ -435,6 +471,28 @@ button:active{filter:brightness(.94);}
 #memoFoot button.danger{border-color:#c0604d; background:#fbe4de; color:#8a2c1c;}
 #memoFoot button:active{transform:translateY(.1rem); box-shadow:none;}
 #memoFoot button:disabled{opacity:.45; filter:grayscale(.4);}
+
+/* compact landscape (852x393 등 낮은 화면 · 키보드 열림) */
+@media (max-height:460px){
+  #memoSheet{width:min(28rem, 96vw);}
+  #memoHead{padding:.3rem .6rem .2rem;}
+  #memoHead .t{font-size:.9rem;}
+  #memoCount{font-size:.6rem; padding:.08rem .4rem;}
+  #memoHeadClose{width:1.9rem; height:1.9rem; font-size:.85rem;}
+  #memoBody{padding:.25rem .6rem .3rem;}
+  #memoCtx{margin-bottom:.22rem;}
+  #memoCtx span{font-size:.56rem; padding:.1rem .34rem;}
+  #memoCats{margin-bottom:.22rem;}
+  .catChip{min-height:1.6rem; padding:0 .42rem; font-size:.62rem;}
+  #memoText{min-height:2.6rem; padding:.3rem .5rem;}
+  .memoSaveRow{margin-top:.25rem;}
+  #memoSave{min-height:2.05rem;}
+  .memoHint{min-height:.8rem; margin-top:.12rem;}
+  .memoListTitle{margin-top:.1rem;}
+  #memoFoot{padding:.3rem .6rem calc(.32rem + env(safe-area-inset-bottom));}
+  #memoFoot button{min-height:2.05rem;}
+  #memoSheet.typing #memoCtx, #memoSheet.typing #memoCats{display:none;}
+}
 
 /* rotate overlay */
 #rotateOverlay{
@@ -495,12 +553,15 @@ body.portrait #rotateOverlay{display:flex;}
     <button class="bin" data-ing="sauce"><span class="bEmo">🥫</span><span class="bLbl">소스</span></button>
     <button class="bin platebtn" data-ing="patty"><span class="bEmo">🥩</span><span class="bLbl">패티</span><span id="plateCnt" class="pcnt">0</span></button>
 
+    <button class="wslot empty" data-w="0"><i class="wring"></i><b class="wemo">＋</b><span class="wlbl">빈 칸</span></button>
+    <button class="wslot empty" data-w="1"><i class="wring"></i><b class="wemo">＋</b><span class="wlbl">빈 칸</span></button>
+    <button class="wslot empty" data-w="2"><i class="wring"></i><b class="wemo">＋</b><span class="wlbl">빈 칸</span></button>
     <button id="btnCola" class="bigact hidden"><span class="bEmo">🥤</span><span class="bLbl">콜라</span><i class="prog"></i></button>
     <button id="btnServe" class="serveBtn empty"><span>🛎️</span>서빙</button>
   </div>
 
   <div id="bubbles">
-    <div class="bubble fbub" id="bub0"></div>
+    <div class="bubble fbub dock" id="bub0"></div>
   </div>
 
   <div id="chips">

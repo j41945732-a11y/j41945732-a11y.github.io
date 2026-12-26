@@ -13,6 +13,7 @@
   const rnd = (a, b) => a + Math.random() * (b - a);
   const fmtW = n => '₩' + Math.round(n).toLocaleString('ko-KR');
   const fmtSigned = n => (n < 0 ? '-' : '+') + fmtW(Math.abs(n));
+  const fsNow = () => parseFloat(document.documentElement.style.fontSize) || 16;
 
   /* ---------------- config & data ---------------- */
   const CFG = {
@@ -76,10 +77,11 @@
     plateX: -0.70, plateZ: 0.58,
     boardX: -0.20, boardZ: 0.25, boardTop: 0.952,
     fryX: [0.92, 1.26], fryZ: 0.31,
+    warmerX: [1.50, 1.65, 1.80], warmerZ: 0.31, warmerPadY: 0.981, warmerTop: 0.987,
     colaX: 1.42, colaZ: -0.90,
-    trayX: 0.72, trayZ: -0.95,
-    trayBurger: [0.60, -0.95], trayFries: [0.86, -1.02], trayCola: [0.86, -0.88],
-    custPos: [[-0.28, -1.38], [0.46, -1.66], [1.00, -1.82]],
+    trayX: 0.72, trayZ: -0.95, trayTop: 0.995,
+    trayBurger: [0.65, -0.95], trayFries: [0.86, -1.02], trayCola: [0.86, -0.86],
+    custPos: [[-0.60, -1.42], [0.10, -1.66], [0.92, -1.90]],
     staffPos: { grill: [-1.62, -0.60], assemble: [-0.90, -0.62], fry: [1.48, -0.60], counter: [1.94, -0.64] },
     bins: [
       { ing: 'bun', x: -0.60, z: -0.11, label: '번', emoji: '🍞' },
@@ -109,6 +111,7 @@
     shopOpen: false, settleOpen: false, memoOpen: false, shopFromSettle: false,
     dayClock: 0, combo: 0, orderSeq: 0,
     queue: [], tray: { burger: null, fries: 0, cola: 0, fryPerfect: false },
+    warmer: [null, null, null],
     board: { stack: [] }, plate: [],
     grill: { slots: [0, 1, 2, 3].map(() => ({ patty: null })) },
     fry: { baskets: [0, 1].map(() => ({ st: 'empty', p: 0, by: 'player', perf: false })) },
@@ -163,8 +166,8 @@
     'btnTrayTrash', 'tabs', 'toast', 'titleScreen', 'btnStart', 'startMeta', 'btnReset', 'pauseOverlay',
     'shopModal', 'shopCash', 'shopClose', 'shopTabStaff', 'shopTabGear', 'shopBody',
     'settleModal', 'stDay', 'stServed', 'stMissed', 'stRev', 'stTip', 'stWage', 'stWageList', 'stNet', 'stCash', 'stShort', 'settleShop', 'settleNext',
-    'memoWrap', 'memoCount', 'memoHeadClose', 'memoBody', 'memoCtx', 'memoCats', 'memoText', 'memoSave', 'memoHint', 'memoList', 'memoCopyBox',
-    'memoConfirm', 'memoClearYes', 'memoClearNo', 'memoCopy', 'memoClear', 'memoClose', 'btnCola', 'btnServe', 'btnUndo', 'btnBoardClear', 'plateCnt'
+    'memoWrap', 'memoSheet', 'memoHead', 'memoCount', 'memoHeadClose', 'memoBody', 'memoCtx', 'memoCats', 'memoText', 'memoSave', 'memoHint', 'memoList', 'memoCopyBox',
+    'memoConfirm', 'memoFoot', 'memoClearYes', 'memoClearNo', 'memoCopy', 'memoClear', 'memoClose', 'btnCola', 'btnServe', 'btnUndo', 'btnBoardClear', 'plateCnt'
   ].forEach(id => { EL[id] = $(id); });
 
   /* ============================================================
@@ -266,6 +269,7 @@
   const V = {
     pattyMeshes: [], plateMeshes: [], baskets: [], basketFries: [], smokePool: [], smokes: [], flyers: [],
     cartons: [], trayBurger: null, trayCola: null, colaGrp: null, colaPourCup: null, baconLid: null,
+    warmerMeshes: [null, null, null],
     staff: {}, boardGroup: null, plateBtnEl: null,
   };
   let boardGroup = null;
@@ -276,6 +280,7 @@
     if (o.map) params.map = o.map;
     if (o.emissive != null) { params.emissive = new THREE.Color(o.emissive); params.emissiveIntensity = o.ei == null ? 0.6 : o.ei; }
     if (o.transparent) { params.transparent = true; params.opacity = o.opacity == null ? 1 : o.opacity; }
+    if (o.po) { params.polygonOffset = true; params.polygonOffsetFactor = -o.po; params.polygonOffsetUnits = -o.po; }
     if (o.m) return new THREE.MeshPhongMaterial(Object.assign(params, { specular: 0x8f9aa2, shininess: 42 }));
     return new THREE.MeshLambertMaterial(params);
   }
@@ -620,11 +625,42 @@
     scene.add(pourCup);
     V.colaPourCup = pourCup;
 
-    /* serving tray on the pickup ledge */
-    const trayG = new THREE.Group(); trayG.position.set(K.trayX, 0.94, K.trayZ);
-    box(0.48, 0.026, 0.32, woodM, 0, 0.012, 0, trayG);
-    box(0.43, 0.008, 0.27, M(0xe4c08a, { r: 0.8 }), 0, 0.028, 0, trayG);
+    /* serving tray on the pickup ledge — layered with clear Y gaps + polygonOffset (no Z-fighting) */
+    const trayG = new THREE.Group(); trayG.position.set(K.trayX, 0.955, K.trayZ);
+    const trayBaseM = M(0xa5642c, { r: 0.82 });
+    const trayRimM = M(0x6b4020, { r: 0.72 });
+    const trayPaperM = M(0xf3dfb4, { r: 0.9, po: 2 });
+    box(0.48, 0.03, 0.32, trayBaseM, 0, 0.015, 0, trayG, true, true);        // y 0.955..0.985 (0.025 above ledge top 0.93)
+    box(0.02, 0.022, 0.32, trayRimM, -0.23, 0.041, 0, trayG);               // rim y 0.985..1.007
+    box(0.02, 0.022, 0.32, trayRimM, 0.23, 0.041, 0, trayG);
+    box(0.44, 0.022, 0.02, trayRimM, 0, 0.041, -0.15, trayG);
+    box(0.44, 0.022, 0.02, trayRimM, 0, 0.041, 0.15, trayG);
+    box(0.42, 0.006, 0.26, trayPaperM, 0, 0.037, 0, trayG, false, true);     // paper y 0.989..0.995, 0.004 clear of base
     scene.add(trayG);
+
+    /* 감튀 보관대 (fries warmer rack) right next to the fryer: x 1.43..1.97, z 0.13..0.49 */
+    const warmBaseM = new THREE.MeshLambertMaterial({ map: woodTex('#8a5326', '#5c3312', [1, 1]) });
+    const warmRimM = M(0x6b3f1c, { r: 0.7 });
+    const warmPadM = M(0xf2b63c, { r: 0.45, emissive: 0xff9c1e, ei: 0.36 });
+    box(0.48, 0.07, 0.36, warmBaseM, 1.67, 0.935, 0.31, null, true, true);   // y 0.90..0.97
+    box(0.50, 0.014, 0.38, warmRimM, 1.67, 0.975, 0.31);                    // lip
+    for (let s = 0; s < 3; s++) {
+      const wx = K.warmerX[s];
+      const pad = cyl(0.066, 0.066, 0.012, warmPadM, wx, 0.981, K.warmerZ, null, 20);
+      pad.receiveShadow = true;
+      const pr = new THREE.Mesh(new THREE.TorusGeometry(0.066, 0.007, 8, 22), warmRimM);
+      pr.rotation.x = Math.PI / 2; pr.position.set(wx, 0.986, K.warmerZ); scene.add(pr);
+    }
+    const warmSignTex = canvasTex(384, 64, (g, w, h) => {
+      g.fillStyle = '#3a2716'; g.fillRect(0, 0, w, h);
+      g.strokeStyle = '#c98f2b'; g.lineWidth = 4; g.strokeRect(2, 2, w - 4, h - 4);
+      g.fillStyle = '#ffe7b3'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.font = '900 40px Jua, "Noto Sans CJK KR", sans-serif';
+      g.fillText('감튀 보관대', w / 2, h / 2 + 2);
+    });
+    const warmSign = new THREE.Mesh(new THREE.PlaneGeometry(0.40, 0.056), new THREE.MeshBasicMaterial({ map: warmSignTex }));
+    warmSign.position.set(1.67, 0.938, 0.4925);
+    scene.add(warmSign);
 
     /* patty meshes on the grill */
     for (let i = 0; i < 4; i++) {
@@ -901,6 +937,7 @@
   }
   function updateAnchors() {
     const w = window.innerWidth, h = window.innerHeight;
+    const fs = parseFloat(document.documentElement.style.fontSize) || 16;
     for (const a of ANCHORS) {
       let show = true;
       if (a.show) { try { show = !!a.show(); } catch (e) { show = false; } }
@@ -908,18 +945,25 @@
       let p;
       if (a.getPos) { try { p = a.getPos(); } catch (e) { p = null; } if (!p) { a.el.style.display = 'none'; continue; } }
       else p = a.pos;
+      if (p.screen) {
+        // 화면 고정 도킹 (알림·서빙 버튼이 다른 UI를 가리지 않는 자리)
+        const ew = a.el.offsetWidth || 0, eh = a.el.offsetHeight || 0;
+        let sx = p.left != null ? p.left : (p.right != null ? w - p.right - ew : (p.cx != null ? p.cx - ew / 2 : 0));
+        let sy = p.top != null ? p.top : (p.bottom != null ? h - p.bottom - eh : (p.cy != null ? p.cy - eh / 2 : 0));
+        if (a.el.style.display === 'none') a.el.style.display = '';
+        a.el.style.transform = 'translate(' + sx.toFixed(1) + 'px,' + sy.toFixed(1) + 'px)';
+        continue;
+      }
       _v3.set(p.x, p.y, p.z).project(camera);
       if (_v3.z > 1 || _v3.z < -1) { a.el.style.display = 'none'; continue; }
       if (a.el.style.display === 'none') a.el.style.display = '';
       let x = (_v3.x * 0.5 + 0.5) * w, y = (-_v3.y * 0.5 + 0.5) * h;
       if (a.ref && a.ref.w) {
         const hw = a.ref.w / 2 + 4, hh = a.ref.h / 2 + 2;
-        const fs = parseFloat(document.documentElement.style.fontSize) || 16;
         const topY = fs * (a.ref.top || 5.1), botY = h - fs * 3.3;
         x = clamp(x, hw + 4, w - hw - 4);
         y = clamp(y, topY + hh, Math.max(topY + hh, botY - hh));
       } else if (a.safe) {
-        const fs = parseFloat(document.documentElement.style.fontSize) || 16;
         const hw = fs * 1.3 + 4, hh = fs * 1.3;
         const topY = fs * 5.1, botY = h - fs * 3.3;
         x = clamp(x, hw + 2, w - hw - 2);
@@ -930,11 +974,13 @@
   }
 
   let RING_GRILL = [], RING_FRY = [], BIN_EL = {}, TAB_EL = {};
+  let WSLOT_EL = [];
   let BUB = [];
 
   function buildAnchors() {
     RING_GRILL = Array.from(document.querySelectorAll('.gslot'));
     RING_FRY = Array.from(document.querySelectorAll('.fbask'));
+    WSLOT_EL = Array.from(document.querySelectorAll('.wslot'));
     document.querySelectorAll('.bin').forEach(b => { BIN_EL[b.dataset.ing] = b; });
     TAB_EL = {};
     document.querySelectorAll('.tab').forEach(t => { TAB_EL[t.dataset.f] = t; });
@@ -944,20 +990,38 @@
     const atGrill = () => G.started && camFocus === 'grill';
     const atAssemble = () => G.started && camFocus === 'assemble';
     const atFry = () => G.started && camFocus === 'fry';
-    const atServe = () => G.started && camFocus === 'serve';
     for (let i = 0; i < 4; i++) addAnchor(RING_GRILL[i], K.grillX[i], 0.992, K.grillZ, atGrill);
     for (let i = 0; i < 2; i++) addAnchor(RING_FRY[i], K.fryX[i], 1.06, K.fryZ, atFry);
     for (const b of K.bins) addAnchor(BIN_EL[b.ing], b.x, 1.14, b.z + 0.035, atAssemble);
     addAnchor(EL.btnCola, K.colaX, 1.40, K.colaZ, () => G.started && camFocus === 'serve' && !!G.up.menuCola, false, true);
-    addAnchor(EL.btnServe, 0.30, 1.12, K.trayZ, atServe);
+    // 서빙 버튼은 탭 바로 위 화면 중앙에 고정 — 주문 말풍선·토스트·손님에게 절대 가리지 않음
+    addDynAnchor(EL.btnServe, () => {
+      if (!G.started || camFocus !== 'serve') return null;
+      return { screen: true, cx: window.innerWidth / 2, bottom: fsNow() * 3.66 };
+    }, () => G.started && camFocus === 'serve');
+    // 감튀 보관대 슬롯: 튀김 탭에서는 보관대 위에, 서빙 탭에서는 담긴 감튀만 서빙 버튼 옆에 표시
+    for (let s = 0; s < 3; s++) {
+      addDynAnchor(WSLOT_EL[s], () => {
+        if (camFocus === 'fry') return { x: K.warmerX[s], y: K.warmerPadY, z: K.warmerZ };
+        if (camFocus === 'serve' && G.warmer[s]) {
+          const fs = fsNow(), w = window.innerWidth;
+          const bw = EL.btnServe.offsetWidth || fs * 5.2;
+          const cx = w / 2 - bw / 2 - fs * 0.55 - fs * 1.25 - (2 - s) * fs * 2.62;
+          return { screen: true, cx: cx, bottom: fs * 3.66 };
+        }
+        return null;
+      }, () => G.started && (camFocus === 'fry' || (camFocus === 'serve' && !!G.warmer[s])));
+    }
     V.plateBtnEl = document.querySelector('.bin[data-ing="patty"]');
     addAnchor(V.plateBtnEl, K.plateX, 1.06, K.plateZ + 0.035, () => G.started && (camFocus === 'assemble' || camFocus === 'grill'), false, true);
 
+    // 주문 말풍선은 탭별로 비어 있는 자리에 고정 (튀김·서빙=왼쪽 아래, 그릴=오른쪽 위)
     addDynAnchor(BUB[0].el, () => {
       const o = G.queue[0]; if (!o || !o.obj) return null;
-      const p = o.obj.group.position;
-      return { x: p.x + 0.96, y: 1.62, z: p.z + 0.10 };
-    }, () => G.started && camFocus !== 'assemble' && !!G.queue[0] && !!G.queue[0].obj, false, BUB[0]);
+      const fs = fsNow();
+      if (camFocus === 'fry' || camFocus === 'serve') return { screen: true, left: 8, bottom: fs * 3.55 };
+      return { screen: true, right: 6, top: fs * 3.2 };
+    }, () => G.started && camFocus !== 'assemble' && !!G.queue[0] && !!G.queue[0].obj);
     const chipEls = { grill: EL.chipGrill, fry: EL.chipFry, assemble: EL.chipAssemble, counter: EL.chipCounter };
     // per-role offsets so the right-side 튀김 / 카운터 chips don't sit on top of each other
     const chipOff = { grill: [0.30, 1.36], assemble: [0.30, 1.36], fry: [0.20, 1.52], counter: [0.30, 1.18] };
@@ -1181,24 +1245,61 @@
     }
     if (bk.st === 'frying') {
       if (bk.p < CFG.fryMin) { toast('아직 덜 튀겨졌어요! 조금만 더 ♨️'); sfx('bad'); return; }
-      if (G.tray.fries >= 2) { toast('감튀가 이미 트레이에 가득해요!'); sfx('bad'); return; }
       const perfect = bk.p >= CFG.fryWin[0] && bk.p <= CFG.fryWin[1];
-      addTrayFries(perfect);
+      const placed = placeCookedFries(perfect);
+      if (!placed) { toast('트레이도 보관대도 가득 찼어요!'); sfx('bad'); return; }
       bk.st = 'empty'; bk.p = 0;
-      if (perfect) { sfx('perfect'); flashFloat(K.fryX[i], 1.2, K.fryZ, '바삭 완벽!', 'perfect'); }
+      if (placed === 'warmer') { toast('🍟 트레이에 감튀가 있어서 보관대에 담았어요'); sfx('frylift'); }
+      else if (perfect) { sfx('perfect'); flashFloat(K.fryX[i], 1.2, K.fryZ, '바삭 완벽!', 'perfect'); }
       else sfx('frylift');
     }
+  }
+  /* 튀긴 감튀 놓기: 트레이가 비어 있으면 트레이로, 이미 감튀가 있으면 보관대로 */
+  function placeCookedFries(perfect) {
+    if (G.tray.fries === 0) { addTrayFries(perfect); return 'tray'; }
+    const slot = G.warmer.indexOf(null);
+    if (slot >= 0) { addWarmerFries(slot, perfect); return 'warmer'; }
+    if (G.tray.fries < 2) { addTrayFries(perfect); return 'tray'; }
+    return null;
   }
   function addTrayFries(perfect) {
     G.tray.fries++;
     if (perfect) G.tray.fryPerfect = true;
     const g = makeCarton();
     const i = V.cartons.length;
-    g.position.set(K.trayFries[0], 0.955, K.trayFries[1] - i * 0.045);
+    const tx = K.trayFries[0], tz = K.trayFries[1] - i * 0.07;
+    g.position.set(tx, K.trayTop, tz);
     g.scale.setScalar(0.01);
     scene.add(g);
     V.cartons.push(g);
-    flyTo(g, new THREE.Vector3(K.trayFries[0], 0.955, K.trayFries[1] - i * 0.045), 0.3, null, 1);
+    flyTo(g, new THREE.Vector3(tx, K.trayTop, tz), 0.3, null, 1);
+  }
+  function addWarmerFries(slot, perfect) {
+    G.warmer[slot] = { perfect: !!perfect };
+    const g = makeCarton();
+    const wx = K.warmerX[slot], wz = K.warmerZ;
+    g.position.set(wx, K.warmerTop, wz);
+    g.scale.setScalar(0.01);
+    scene.add(g);
+    V.warmerMeshes[slot] = g;
+    flyTo(g, new THREE.Vector3(wx, K.warmerTop, wz), 0.26, null, 0.95);
+  }
+  function clearWarmer() {
+    for (let s = 0; s < 3; s++) {
+      if (V.warmerMeshes[s]) { removeObjFromScene(V.warmerMeshes[s]); V.warmerMeshes[s] = null; }
+    }
+    G.warmer = [null, null, null];
+  }
+  function tapWarmer(slot) {
+    if (isPaused()) return;
+    const held = G.warmer[slot];
+    if (!held) { toast('빈 보관 칸이에요 — 남는 감튀는 여기에 담겨요'); sfx('bad'); return; }
+    if (G.tray.fries >= 2) { toast('트레이가 가득 차서 옮길 수 없어요!'); sfx('bad'); shakeEl(WSLOT_EL[slot]); return; }
+    G.warmer[slot] = null;
+    if (V.warmerMeshes[slot]) { removeObjFromScene(V.warmerMeshes[slot]); V.warmerMeshes[slot] = null; }
+    addTrayFries(held.perfect);
+    sfx('frylift');
+    toast('🍟 보관대 → 트레이로 옮겼어요');
   }
 
   /* ---------- cola ---------- */
@@ -1222,11 +1323,11 @@
     if (G.tray.cola < 2) {
       G.tray.cola++;
       const g = makeTrayCola();
-      g.position.set(K.trayCola[0], 0.955, K.trayCola[1]);
+      g.position.set(K.trayCola[0], K.trayTop, K.trayCola[1]);
       g.scale.setScalar(0.01);
       scene.add(g);
       V.trayCola = g;
-      flyTo(g, new THREE.Vector3(K.trayCola[0], 0.955, K.trayCola[1]), 0.28, null, 1);
+      flyTo(g, new THREE.Vector3(K.trayCola[0], K.trayTop, K.trayCola[1]), 0.28, null, 1);
     }
     sfx('fizz');
     bounceStaff('counter');
@@ -1278,7 +1379,7 @@
     const g = boardGroup;
     resetBoardGroup();
     scene.add(g); // keep the finished burger in the scene so it can fly to (and show on) the tray
-    const to = new THREE.Vector3(K.trayBurger[0], 0.955, K.trayBurger[1]);
+    const to = new THREE.Vector3(K.trayBurger[0], K.trayTop, K.trayBurger[1]);
     flyTo(g, to, 0.34, () => { g.scale.setScalar(0.86); V.trayBurger = g; }, 0.86);
     sfx('complete');
     toast('🍔 ' + MENUS[o.menu].name + ' 완성! 트레이로 갑니다');
@@ -1378,8 +1479,8 @@
     G.tray = { burger: null, fries: 0, cola: 0, fryPerfect: false };
     G.queue.shift();
     if (c) { c.state = 'happy'; c.anim = 0; c.leaveT = 1.0; }
-    floatTextWorld(cp.x, 1.85, cp.z, '+' + fmtW(base + tip), 'gold');
-    floatTextWorld(cp.x, 1.68, cp.z, '팁 +' + fmtW(tip) + (perfectBurger ? ' · 완벽버거' : ''), 'tip');
+    floatTextWorld(cp.x, 1.62, cp.z, '+' + fmtW(base + tip), 'gold');
+    floatTextWorld(cp.x, 1.44, cp.z, '팁 +' + fmtW(tip) + (perfectBurger ? ' · 완벽버거' : ''), 'tip');
     sfx('cash');
     if (by === 'player') { const p = EL.pillCombo; p.classList.add('pop'); setTimeout(() => p.classList.remove('pop'), 160); }
     refreshBubbles();
@@ -1519,6 +1620,7 @@
     G.cola = { pouring: false, p: 0, by: 'player', time: 1 };
     G.staffT = { assemble: 0, serve: 0 };
     G.statsDay = { served: 0, missed: 0, rev: 0, tip: 0 };
+    clearWarmer();
     clearTrayVisualsNow();
     rebuildBoardVisual();
     refreshBubbles();
@@ -1545,6 +1647,7 @@
     G.fry = { baskets: [0, 1].map(() => ({ st: 'empty', p: 0, by: 'player', perf: false })) };
     G.plate = [];
     G.cola.pouring = false;
+    clearWarmer();
     clearTrayVisualsNow();
     G.tray = { burger: null, fries: 0, cola: 0, fryPerfect: false };
     G.board.stack = [];
@@ -1641,6 +1744,9 @@
     setTimeout(() => { t.classList.remove('alert'); }, 900);
   }
   function floatTextScreen(x, y, text, cls) {
+    const fs = fsNow();
+    x = clamp(x, fs * 4.5, innerWidth - fs * 4.5);
+    y = clamp(y, fs * 5.6, innerHeight - fs * 4.8);
     const d = document.createElement('div');
     d.className = 'floatTxt ' + (cls || '');
     d.textContent = text;
@@ -1726,6 +1832,19 @@
       if (next !== 'patty' || G.plate.length > 0) aAssemble = true;
     }
     setTabAlert('grill', aGrill); setTabAlert('fry', aFry); setTabAlert('assemble', aAssemble); setTabAlert('serve', aServe);
+    updateWarmerUI();
+  }
+  function updateWarmerUI() {
+    for (let s = 0; s < 3; s++) {
+      const el = WSLOT_EL[s]; if (!el) continue;
+      const held = G.warmer[s];
+      const cls = 'wslot ' + (held ? 'full' : 'empty');
+      if (el._cls !== cls) { el.className = cls; el._cls = cls; }
+      const lbl = held ? '트레이로' : '빈 칸';
+      if (el._lbl !== lbl) { el.querySelector('.wlbl').textContent = lbl; el._lbl = lbl; }
+      const emo = held ? '' : '＋';
+      if (el._emo !== emo) { el.querySelector('.wemo').textContent = emo; el._emo = emo; }
+    }
   }
   function setTabAlert(f, on) {
     if (ui.alert[f] === on) return;
@@ -1869,20 +1988,22 @@
         if (grp.scale.x < 1) { const s = Math.min(1, grp.scale.x + dt * 4.2); grp.scale.setScalar(Math.max(0.01, s)); }
       } else if (c.state === 'happy') {
         c.anim += dt;
+        grp.position.x -= dt * 3.0; // 순서가 바뀌자마자 옆으로 빠져 다음 손님과 겹치지 않게
         grp.position.y = Math.abs(Math.sin(c.anim * 9)) * 0.16 * Math.max(0, 1 - c.anim * 1.05);
         grp.rotation.z = Math.sin(c.anim * 18) * 0.04;
         if (c.anim >= 0.95) { c.state = 'leaving'; c.leaveT = 0; }
       } else if (c.state === 'angry') {
         c.anim += dt;
+        grp.position.x -= dt * 3.0;
         grp.rotation.z = Math.sin(c.anim * 28) * 0.07;
         if (c.anim >= 0.85) { c.state = 'leaving'; c.leaveT = 0; }
       } else if (c.state === 'leaving') {
         c.leaveT += dt;
-        grp.position.x += dt * 1.5;
+        grp.position.x -= dt * 2.6;
         grp.rotation.z = 0;
-        const s = Math.max(0.001, 1 - c.leaveT * 1.7);
+        const s = Math.max(0.001, 1 - c.leaveT * 2.1);
         grp.scale.setScalar(s);
-        if (c.leaveT >= 0.62 || grp.position.x > 4.6) { removeObjFromScene(grp); custObjs.delete(id); }
+        if (c.leaveT >= 0.5 || grp.position.x < -2.8) { removeObjFromScene(grp); custObjs.delete(id); }
       }
     }
   }
@@ -2073,22 +2194,52 @@
     wrap.style.top = Math.round(vv.offsetTop) + 'px';
     wrap.style.height = Math.round(vv.height) + 'px';
     wrap.style.bottom = 'auto';
+    memoAutoGrow();
   }
   function memoResetVV() { const w = EL.memoWrap; if (w) { w.style.top = ''; w.style.height = ''; w.style.bottom = ''; } }
+  /* 입력한 만큼 입력칸이 늘어나고(최대 높이까지) 넘치면 칸 안에서 스크롤 — 글씨가 화면 밖으로 나가지 않음 */
+  function memoAutoGrow() {
+    const ta = EL.memoText; if (!ta || !MEMO.open) return;
+    const fs = fsNow();
+    const wrapH = EL.memoWrap.clientHeight || window.innerHeight;
+    const headH = EL.memoHead.offsetHeight, footH = EL.memoFoot.offsetHeight, saveH = EL.memoSave.offsetHeight;
+    const avail = Math.max(fs * 3.3, wrapH - headH - footH - saveH - fs * 0.8);
+    const maxH = Math.round(Math.min(fs * 13, avail));
+    ta.style.height = 'auto';
+    let h = Math.round(Math.min(Math.max(ta.scrollHeight + 6, fs * 2.6), maxH));
+    ta.style.height = h + 'px';
+    if (ta.scrollHeight > ta.clientHeight + 1 && h < maxH) {
+      h = Math.round(Math.min(maxH, h + (ta.scrollHeight - ta.clientHeight) + 4));
+      ta.style.height = h + 'px';
+    }
+    ta.style.overflowY = ta.scrollHeight > ta.clientHeight + 1 ? 'auto' : 'hidden';
+  }
+  function memoSetTyping(on) {
+    const sh = EL.memoSheet; if (!sh) return;
+    sh.classList.toggle('typing', !!on);
+    if (on) {
+      EL.memoBody.scrollTop = 0;
+      memoAutoGrow();
+      requestAnimationFrame(memoAutoGrow);
+    }
+  }
   function openMemo() {
     MEMO.open = true; G.memoOpen = true; MEMO.confirmClear = false; clearTimeout(memoConfirmT);
     EL.memoHint.textContent = '';
     EL.memoText.value = '';
+    EL.memoText.style.height = '';
     EL.memoCopyBox.classList.add('hidden');
     memoRenderCtx(); memoRenderCats(); memoRenderList(); memoRenderConfirm(); updateMemoBadge();
     EL.memoWrap.classList.remove('hidden');
     EL.memoBody.scrollTop = 0;
     memoFitVV();
+    memoAutoGrow();
     sfx('click');
   }
   function closeMemo() {
     if (!MEMO.open) return;
     MEMO.open = false; G.memoOpen = false; MEMO.confirmClear = false; clearTimeout(memoConfirmT);
+    memoSetTyping(false);
     const ae = document.activeElement; if (ae && (ae.tagName === 'TEXTAREA' || ae.tagName === 'INPUT')) ae.blur();
     EL.memoWrap.classList.add('hidden');
     memoResetVV();
@@ -2107,7 +2258,7 @@
     const m = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), cat: MEMO.cat, t: txt, ts: Date.now(), stamp: c.stamp, station: c.station, cash: c.cash, combo: c.combo, staff: c.staff, served: c.served, viewport: c.viewport };
     MEMO.list.unshift(m); memoSave();
     ta.value = ''; MEMO.confirmClear = false; clearTimeout(memoConfirmT);
-    memoRenderCtx(); memoRenderList(); memoRenderConfirm(); updateMemoBadge();
+    memoRenderCtx(); memoRenderList(); memoRenderConfirm(); updateMemoBadge(); memoAutoGrow();
     toast('메모 저장됨 📝'); sfx('click');
   }
   function memoDelete(idx) {
@@ -2190,6 +2341,7 @@
     document.querySelectorAll('.gslot').forEach(b => b.addEventListener('pointerdown', ev => { ev.preventDefault(); tapGrill(+b.dataset.i); }));
     document.querySelectorAll('.fbask').forEach(b => b.addEventListener('pointerdown', ev => { ev.preventDefault(); tapFry(+b.dataset.i); }));
     document.querySelectorAll('.bin').forEach(b => b.addEventListener('pointerdown', ev => { ev.preventDefault(); if (!isPaused()) placeIng(b.dataset.ing, 'player'); }));
+    document.querySelectorAll('.wslot').forEach(b => b.addEventListener('pointerdown', ev => { ev.preventDefault(); tapWarmer(+b.dataset.w); }));
     EL.btnCola.addEventListener('pointerdown', ev => { ev.preventDefault(); tapCola(); });
     EL.btnServe.addEventListener('pointerdown', ev => { ev.preventDefault(); if (!isPaused()) doServe('player'); });
     EL.btnUndo.addEventListener('pointerdown', ev => { ev.preventDefault(); undoBoard(); });
@@ -2236,7 +2388,9 @@
     EL.memoClearYes.addEventListener('pointerdown', ev => { ev.preventDefault(); memoClearYes(); });
     EL.memoClearNo.addEventListener('pointerdown', ev => { ev.preventDefault(); memoCancelClear(); });
     EL.memoWrap.addEventListener('pointerdown', ev => { if (ev.target === EL.memoWrap) closeMemo(); });
-    EL.memoText.addEventListener('input', () => { if (EL.memoHint.textContent) EL.memoHint.textContent = ''; });
+    EL.memoText.addEventListener('input', () => { if (EL.memoHint.textContent) EL.memoHint.textContent = ''; memoAutoGrow(); });
+    EL.memoText.addEventListener('focus', () => { memoSetTyping(true); });
+    EL.memoText.addEventListener('blur', () => { memoSetTyping(false); });
     if (window.visualViewport) {
       window.visualViewport.addEventListener('resize', () => { if (MEMO.open) memoFitVV(); });
       window.visualViewport.addEventListener('scroll', () => { if (MEMO.open) memoFitVV(); });
@@ -2313,7 +2467,10 @@
     }
     for (let i = 0; i < G.queue.length; i++) {
       const o = G.queue[i];
-      if (o.state === 'wait') { o.pat -= dt; if (o.pat <= 0) { timeoutCustomer(i); break; } }
+      if (o.state !== 'wait') continue;
+      if (i > 0) { o.pat = o.maxPat; continue; } // 뒷손님 인내심은 차례가 될 때까지 그대로 (쿨타임 X)
+      o.pat -= dt;
+      if (o.pat <= 0) { timeoutCustomer(i); break; }
     }
     for (let i = 0; i < 4; i++) { const s = G.grill.slots[i]; if (s.patty) tickPatty(s, i, dt); }
     for (let i = 0; i < 2; i++) tickBasket(G.fry.baskets[i], i, dt);
@@ -2384,6 +2541,7 @@
         dayClock: +G.dayClock.toFixed(2), clock: clockStr(), focus: camFocus,
         queue: G.queue.map(q => ({ id: q.id, menu: q.menu, fries: q.fries, cola: q.cola, total: q.total, pat: +q.pat.toFixed(1), maxPat: q.maxPat })),
         tray: { burger: G.tray.burger, fries: G.tray.fries, cola: G.tray.cola, fryPerfect: G.tray.fryPerfect },
+        warmer: G.warmer.map(w => w ? { perfect: !!w.perfect } : null),
         board: G.board.stack.map(s => s.ing), nextIng: (o && G.board.stack.length < recipeOf(o).length) ? recipeOf(o)[G.board.stack.length] : null,
         plate: G.plate.map(p => p.quality),
         grill: G.grill.slots.map(s => s.patty ? { phase: s.patty.phase, p: +s.patty.p.toFixed(2), by: s.patty.by } : null),
@@ -2422,6 +2580,8 @@
     },
     setTimeScale: function (m) { window.__bbTimeScale = m; },
     setFocus: function (f) { setFocus(f, true); },
+    tapWarmer: function (i) { tapWarmer(i); },
+    placeFriesDebug: function (perfect) { return placeCookedFries(!!perfect); },
     hireAll: function () { for (const r of STAFF_ORDER) { G.staff[r].hired = true; spawnStaffModel(r); if (V.staff[r]) V.staff[r].pop = 1; } applyUnlocksVisual(); renderShop(); },
   };
 
