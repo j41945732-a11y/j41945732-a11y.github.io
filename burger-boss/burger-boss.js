@@ -14,6 +14,16 @@
   const fmtW = n => '₩' + Math.round(n).toLocaleString('ko-KR');
   const fmtSigned = n => (n < 0 ? '-' : '+') + fmtW(Math.abs(n));
   const fsNow = () => parseFloat(document.documentElement.style.fontSize) || 16;
+  /* v6: 한국어 조사 자동 선택 (받침 유무) — "클래식 버거를", "감자튀김을", "베이컨은" */
+  function hasBatchim(word) {
+    const s = String(word == null ? '' : word).trim();
+    if (!s) return false;
+    const ch = s.charCodeAt(s.length - 1);
+    if (ch >= 0xAC00 && ch <= 0xD7A3) return (ch - 0xAC00) % 28 > 0; // 한글 음절
+    if (ch >= 0x3131 && ch <= 0x318E) return (ch - 0x3131) % 28 > 0; // 호환 자모
+    return false;
+  }
+  function josa(word, withBat, withoutBat) { return String(word) + (hasBatchim(word) ? withBat : withoutBat); }
 
   /* ---------------- config & data ---------------- */
   const CFG = {
@@ -119,9 +129,12 @@
 
   /* ---------------- save ---------------- */
   const SAVE_KEY = 'burger_boss_save_v1';
+  const STARTER_CASH = 5000; // v6: 새 게임 시드머니 ₩5,000 (첫 패티부터 잔고 부족 경고가 뜨지 않게)
+  const GL_RELOAD_KEY = 'burger_boss_gl_reload_ts'; // WebGL 복구 새로고침 무한 루프 방지용 타임스탬프
+  const GL_RELOAD_GUARD_MS = 8000;
   function defaultSave() {
     return {
-      v: 1, day: 1, cash: 0, bestCombo: 0, bestDayRev: 0, totalServed: 0,
+      v: 1, day: 1, cash: STARTER_CASH, bestCombo: 0, bestDayRev: 0, totalServed: 0,
       up: { grillSpeed: 0, grillSlots: 0, frySpeed: 0, frySlots: 0, menuBacon: 0, menuDouble: 0, menuCola: 0 },
       staff: { grill: { hired: false, lv: 1 }, fry: { hired: false, lv: 1 }, assemble: { hired: false, lv: 1 }, counter: { hired: false, lv: 1 } },
       muted: false,
@@ -133,6 +146,7 @@
   /* ---------------- runtime state ---------------- */
   const G = Object.assign(defaultSave(), {
     started: false, running: false, paused: false,
+    phase: 'title', // v6: 'title' | 'playing' | 'closing' | 'settlement'
     shopOpen: false, settleOpen: false, memoOpen: false, shopFromSettle: false,
     dayClock: 0, combo: 0, orderSeq: 0,
     queue: [], tray: { burger: null, fries: 0, cola: 0, fryPerfect: false },
@@ -150,17 +164,59 @@
     delivery: null, delivOpen: false, delivT: 6, delivSeq: 0,
   });
   let hasSave = false;
+  let loadedPhase = null, loadedSnap = null; // v6: 저장된 진행 스냅샷(영업·마감·정산)
+  let lastSaveAt = 0, saveCount = 0, glLostAt = 0;
 
+  function currentPhase() {
+    if (!G.started) return 'title';
+    if (G.phase === 'settlement' || G.phase === 'closing' || G.phase === 'playing') return G.phase;
+    if (G.settle && !G.running) return 'settlement';
+    if (G.isClosing) return 'closing';
+    return 'playing';
+  }
+  /* v6: 진행 중이던 하루(시계·통계·손님·트레이·그릴·튀김기·배달·정산서)를 통째로 스냅샷 */
+  function snapForSave() {
+    return {
+      dayClock: +G.dayClock.toFixed(2), combo: G.combo, orderSeq: G.orderSeq,
+      spawnT: +(+G.spawnT).toFixed(2), isClosing: !!G.isClosing, closeGrace: +(+G.closeGrace).toFixed(2),
+      focus: camFocus,
+      staffT: { assemble: +(+G.staffT.assemble).toFixed(2), serve: +(+G.staffT.serve).toFixed(2) },
+      statsDay: Object.assign({ served: 0, missed: 0, rev: 0, tip: 0, deliver: 0, delivMissed: 0, delivPay: 0, ingCost: 0 }, G.statsDay),
+      queue: G.queue.map(o => ({ id: o.id, menu: o.menu, fries: !!o.fries, cola: !!o.cola, total: o.total, pat: +(+o.pat).toFixed(2), maxPat: o.maxPat, state: 'wait', face: o.face || null })),
+      tray: { burger: G.tray.burger ? Object.assign({}, G.tray.burger) : null, fries: G.tray.fries | 0, cola: G.tray.cola | 0, fryPerfect: !!G.tray.fryPerfect },
+      warmer: G.warmer.map(w => w ? { perfect: !!w.perfect } : null),
+      board: { stack: G.board.stack.map(s => ({ ing: s.ing, q: s.q })), for: G.board.for || null },
+      plate: G.plate.map(p => ({ quality: p.quality })),
+      grill: G.grill.slots.map(s => s.patty ? { phase: s.patty.phase, p: +(+s.patty.p).toFixed(3), perfA: !!s.patty.perfA, by: s.patty.by || 'player' } : null),
+      fry: G.fry.baskets.map(b => ({ st: b.st || 'empty', p: +(+b.p).toFixed(3), by: b.by || 'player', perf: !!b.perf })),
+      cola: { pouring: !!G.cola.pouring, p: +(+G.cola.p).toFixed(3), by: G.cola.by || 'player', time: +(+G.cola.time) || CFG.colaTime },
+      delivery: G.delivery ? JSON.parse(JSON.stringify(G.delivery)) : null,
+      delivT: +(+G.delivT).toFixed(2), delivSeq: G.delivSeq | 0,
+      settle: G.settle ? JSON.parse(JSON.stringify(G.settle)) : null,
+    };
+  }
   function save() {
     try {
+      const phase = currentPhase();
       const d = {
         v: 1, day: G.day, cash: Math.round(G.cash), bestCombo: G.bestCombo, bestDayRev: G.bestDayRev,
         totalServed: G.totalServed, up: G.up, staff: G.staff, muted: G.muted,
         totalSales: Math.round(G.totalSales), deliveryCount: G.deliveryCount, rating: round1(G.rating),
         storeLevel: G.storeLevel === 2 ? 2 : 1, missionsClaimed: G.missionsClaimed.slice(),
+        /* v6: 진행 중(영업·마감·정산) 스냅샷 — 새로고침/WebGL 복구 후에도 그대로 이어서 */
+        phase: phase,
+        shopUnlocked: phase === 'settlement',
+        snap: (G.started && phase !== 'title') ? snapForSave() : null,
+        savedAt: Date.now(),
       };
       localStorage.setItem(SAVE_KEY, JSON.stringify(d));
-    } catch (e) { }
+      lastSaveAt = Date.now();
+      saveCount++;
+      return true;
+    } catch (e) { return false; }
+  }
+  function saveThrottled(minGap) {
+    if (Date.now() - lastSaveAt >= (minGap == null ? 1500 : minGap)) save();
   }
   function loadSave() {
     try {
@@ -176,7 +232,7 @@
     if (!sv) return;
     const base = defaultSave();
     G.day = Math.max(1, sv.day | 0 || 1);
-    G.cash = isFinite(+sv.cash) ? Math.max(-50000, Math.round(+sv.cash)) : 0; // v5: 재료비로 마이너스 잔고 허용
+    G.cash = isFinite(+sv.cash) ? Math.max(-50000, Math.round(+sv.cash)) : STARTER_CASH; // v5: 재료비로 마이너스 잔고 허용
     G.bestCombo = +sv.bestCombo || 0;
     G.bestDayRev = +sv.bestDayRev || 0;
     G.totalServed = +sv.totalServed || 0;
@@ -192,8 +248,195 @@
     G.rating = clamp(isFinite(+sv.rating) && +sv.rating > 0 ? +sv.rating : 4.5, DELIV.minRating, DELIV.maxRating);
     G.storeLevel = sv.storeLevel === 2 ? 2 : 1;
     G.missionsClaimed = Array.isArray(sv.missionsClaimed) ? sv.missionsClaimed.filter(id => !!missionById(id)) : [];
-    hasSave = G.totalServed > 0 || G.day > 1 || G.cash > 0 || Object.values(G.up).some(v => v > 0) || STAFF_ORDER.some(r => G.staff[r].hired)
+    /* v6: 진행 중 스냅샷이 있으면 로드 직후 그대로 이어서 복원 */
+    loadedPhase = null; loadedSnap = null;
+    const snap = sv.snap && typeof sv.snap === 'object' ? sv.snap : null;
+    if (snap && (sv.phase === 'playing' || sv.phase === 'closing' || sv.phase === 'settlement')) {
+      loadedPhase = sv.phase; loadedSnap = snap;
+    }
+    const legacyProgress = G.totalServed > 0 || G.day > 1 || G.cash !== STARTER_CASH || Object.values(G.up).some(v => v > 0) || STAFF_ORDER.some(r => G.staff[r].hired)
       || G.totalSales > 0 || G.deliveryCount > 0 || G.storeLevel === 2 || G.missionsClaimed.length > 0;
+    hasSave = !!loadedPhase || legacyProgress;
+  }
+  /* v6: WebGL 컨텍스트 손실 복구 — 저장은 호출 전에 이미 동기 저장됨. 8초 안의 반복 손실은 새로고침하지 않아 무한 루프 방지 */
+  function glTryRecoverReload() {
+    try {
+      const last = +(sessionStorage.getItem(GL_RELOAD_KEY) || 0);
+      if (last && Date.now() - last < GL_RELOAD_GUARD_MS) {
+        try {
+          const gl = (renderer && renderer.getContext) ? renderer.getContext() : null;
+          if (gl && gl.isContextLost() && renderer.forceContextRestore) renderer.forceContextRestore();
+        } catch (e0) { }
+        return 'guarded';
+      }
+      sessionStorage.setItem(GL_RELOAD_KEY, String(Date.now()));
+      if (G.started) save();
+      location.reload();
+      return 'reload';
+    } catch (e) { return 'error'; }
+  }
+
+  /* v6: 저장된 스냅샷으로 진행 중이던 하루를 그대로 복원 (새로고침·WebGL 복구에도 진행 손실 0) */
+  function makeTrayBurgerGroup(menu, quality) {
+    const rec = (MENUS[menu] && MENUS[menu].recipe) || MENUS.classic.recipe;
+    const g = new THREE.Group();
+    let y = 0;
+    for (let i = 0; i < rec.length; i++) {
+      const ing = rec[i], top = isTopBun(ing, i);
+      const lay = makeLayer(ing, top, ing === 'patty' ? (quality || 'good') : undefined);
+      lay.position.set(0, y, 0);
+      g.add(lay);
+      y += layerH(ing, top);
+    }
+    return g;
+  }
+  function restoreSnapshot(snap, phase) {
+    snap = snap || {};
+    const sd = snap.statsDay || {};
+    G.dayClock = clamp(+snap.dayClock || 0, 0, CFG.dayLen);
+    G.combo = Math.max(0, snap.combo | 0);
+    G.orderSeq = Math.max(0, snap.orderSeq | 0);
+    G.spawnT = (snap.spawnT != null && isFinite(+snap.spawnT)) ? +snap.spawnT : 1.2;
+    G.isClosing = !!snap.isClosing || phase === 'closing';
+    G.closeGrace = (snap.closeGrace != null && isFinite(+snap.closeGrace)) ? +snap.closeGrace : 0.6;
+    if (G.isClosing && G.closeGrace <= 0) G.closeGrace = 0.6;
+    G.staffT = { assemble: +((snap.staffT && snap.staffT.assemble) || 0), serve: +((snap.staffT && snap.staffT.serve) || 0) };
+    G.statsDay = {
+      served: sd.served | 0, missed: sd.missed | 0, rev: +sd.rev || 0, tip: +sd.tip || 0,
+      deliver: sd.deliver | 0, delivMissed: sd.delivMissed | 0, delivPay: +sd.delivPay || 0, ingCost: +sd.ingCost || 0,
+    };
+
+    /* 손님 줄 + 3D 손님 다시 세우기 */
+    for (const old of G.queue) { const c = custObjs.get(old.id); if (c) removeObjFromScene(c.group); }
+    custObjs.clear(); G.queue = [];
+    const savedQueue = Array.isArray(snap.queue) ? snap.queue.slice(0, CFG.maxQueue) : [];
+    for (let idx = 0; idx < savedQueue.length; idx++) {
+      const q = savedQueue[idx];
+      if (!q || !MENUS[q.menu]) continue;
+      const o = {
+        id: (q.id | 0) || (++G.orderSeq), menu: q.menu, fries: !!q.fries, cola: !!q.cola,
+        total: +q.total || MENUS[q.menu].price, pat: (+q.pat > 0 ? +q.pat : 30), maxPat: +q.maxPat || 48,
+        state: 'wait', face: q.face || randomLook(), obj: null,
+      };
+      if (o.id > G.orderSeq) G.orderSeq = o.id;
+      const g = makePerson(o.face);
+      g.position.set(K.custPos[idx][0], 0, K.custPos[idx][1]);
+      g.scale.setScalar(1);
+      scene.add(g);
+      const c = { order: o, group: g, state: 'wait', t: Math.random() * 3, anim: 0, seed: Math.random() * 6, leaveT: 0 };
+      o.obj = c; custObjs.set(o.id, c); G.queue.push(o);
+    }
+
+    /* 트레이·보관대·보드·접시·그릴·튀김기·콜라 */
+    const tr = snap.tray || {};
+    let burger = (tr.burger && MENUS[tr.burger.menu]) ? { menu: tr.burger.menu, quality: tr.burger.quality === 'perfect' ? 'perfect' : 'good' } : null;
+    if (burger && tr.burger.deliv) burger.deliv = true;
+    G.tray = { burger: burger, fries: clamp(tr.fries | 0, 0, 2), cola: clamp(tr.cola | 0, 0, 2), fryPerfect: !!tr.fryPerfect };
+    const bd = snap.board || {};
+    G.board = {
+      stack: (Array.isArray(bd.stack) ? bd.stack : []).filter(s => s && INGS[s.ing]).map(s => ({ ing: s.ing, q: s.q })),
+      for: bd.for === 'delivery' ? 'delivery' : (bd.for === 'dine' ? 'dine' : null),
+    };
+    if (!G.board.stack.length) G.board.for = null;
+    G.plate = (Array.isArray(snap.plate) ? snap.plate : []).slice(0, CFG.maxPlate).map(p => ({ quality: p && p.quality === 'perfect' ? 'perfect' : 'good' }));
+    const gv = Array.isArray(snap.grill) ? snap.grill : [];
+    G.grill = { slots: [0, 1, 2, 3].map(i => ({ patty: (gv[i] && (gv[i].phase === 'A' || gv[i].phase === 'B' || gv[i].phase === 'burnt')) ? { phase: gv[i].phase, p: clamp(+gv[i].p || 0, 0, 1.5), perfA: !!gv[i].perfA, by: gv[i].by === 'staff' ? 'staff' : 'player', burnt: gv[i].phase === 'burnt' } : null })) };
+    const fv = Array.isArray(snap.fry) ? snap.fry : [];
+    G.fry = { baskets: [0, 1].map(i => { const b = fv[i] || {}; const st = (b.st === 'frying' || b.st === 'burnt') ? b.st : 'empty'; return { st: st, p: clamp(+b.p || 0, 0, 1.5), by: b.by === 'staff' ? 'staff' : 'player', perf: !!b.perf }; }) };
+    const cv = snap.cola || {};
+    G.cola = { pouring: !!cv.pouring, p: clamp(+cv.p || 0, 0, 1), by: cv.by === 'staff' ? 'staff' : 'player', time: +cv.time || CFG.colaTime };
+    G.delivery = null;
+    if (snap.delivery && MENUS[snap.delivery.menu]) {
+      const d = JSON.parse(JSON.stringify(snap.delivery));
+      if (!d.bag) d.bag = { burger: false, fries: 0, cola: 0 };
+      d.bag = { burger: !!d.bag.burger, fries: +d.bag.fries || 0, cola: +d.bag.cola || 0 };
+      d.timeLeft = +d.timeLeft > 0 ? +d.timeLeft : 0.1;
+      d.maxTime = +d.maxTime || DELIV.window;
+      d.prep = !!d.prep;
+      G.delivery = d;
+      if ((d.id | 0) > G.delivSeq) G.delivSeq = d.id | 0;
+    }
+    G.delivOpen = false;
+    G.delivT = (snap.delivT != null && isFinite(+snap.delivT)) ? +snap.delivT : 8;
+    G.delivSeq = Math.max(G.delivSeq | 0, snap.delivSeq | 0, G.delivery ? G.delivery.id | 0 : 0);
+
+    /* 3D 비주얼 재구성 */
+    clearTrayVisualsNow();
+    clearWarmer(); // G.warmer 를 비우므로 스냅샷에서 다시 채운다
+    G.warmer = [0, 1, 2].map(s => (Array.isArray(snap.warmer) && snap.warmer[s]) ? { perfect: !!snap.warmer[s].perfect } : null);
+    rebuildBoardVisual();
+    for (let i = 0; i < G.tray.fries; i++) {
+      const cg = makeCarton();
+      cg.position.set(K.trayFries[0], K.trayTop, K.trayFries[1] - i * 0.07);
+      cg.scale.setScalar(1);
+      scene.add(cg); V.cartons.push(cg);
+    }
+    if (G.tray.cola) {
+      const cg2 = makeTrayCola();
+      cg2.position.set(K.trayCola[0], K.trayTop, K.trayCola[1]);
+      cg2.scale.setScalar(1);
+      scene.add(cg2); V.trayCola = cg2;
+    }
+    if (G.tray.burger) {
+      const bg = makeTrayBurgerGroup(G.tray.burger.menu, G.tray.burger.quality);
+      bg.position.set(K.trayBurger[0], K.trayTop, K.trayBurger[1]);
+      bg.scale.setScalar(0.86);
+      scene.add(bg); V.trayBurger = bg;
+    }
+    for (let s = 0; s < 3; s++) if (G.warmer[s]) {
+      const wg = makeCarton();
+      wg.position.set(K.warmerX[s], K.warmerTop, K.warmerZ);
+      wg.scale.setScalar(0.95);
+      scene.add(wg); V.warmerMeshes[s] = wg;
+    }
+    applyUnlocksVisual();
+    applyStoreLevelVisual();
+    refreshBubbles();
+    updateRecipeStrip(true);
+  }
+  function resumeFromSave() {
+    const phase = loadedPhase, snap = loadedSnap;
+    if (!phase || !snap) return false;
+    EL.titleScreen.classList.add('hidden');
+    G.started = true;
+    setFocus((snap.focus && CAM[snap.focus]) ? snap.focus : 'grill', true);
+    applyMute();
+    for (const role of STAFF_ORDER) if (G.staff[role].hired) { spawnStaffModel(role); if (V.staff[role]) V.staff[role].pop = 1; }
+    restoreSnapshot(snap, phase);
+    if (phase === 'settlement') {
+      G.running = false; G.isClosing = false; G.closeGrace = 0;
+      G.phase = 'settlement';
+      G.paused = false; G.shopOpen = false; G.shopFromSettle = false;
+      EL.pauseOverlay.classList.add('hidden');
+      const s = (snap.settle && typeof snap.settle === 'object') ? snap.settle : null;
+      if (s) {
+        G.settle = {
+          day: (s.day | 0) || G.day, served: s.served | 0, missed: s.missed | 0, deliver: s.deliver | 0, delivMissed: s.delivMissed | 0,
+          rev: +s.rev || 0, tip: +s.tip || 0, delivPay: +s.delivPay || 0, ingCost: +s.ingCost || 0,
+          wage: +s.wage || 0, wageList: Array.isArray(s.wageList) ? s.wageList : [], net: +s.net || 0,
+          cash: Math.round(+s.cash || G.cash), short: !!s.short, rating: +s.rating || G.rating,
+        };
+      } else {
+        const sd = G.statsDay;
+        G.settle = {
+          day: G.day, served: sd.served, missed: sd.missed, deliver: sd.deliver, delivMissed: sd.delivMissed,
+          rev: sd.rev, tip: sd.tip, delivPay: sd.delivPay, ingCost: sd.ingCost, wage: 0, wageList: [],
+          net: sd.rev + sd.tip + sd.delivPay - sd.ingCost, cash: Math.round(G.cash), short: false, rating: G.rating,
+        };
+      }
+      G.settleOpen = false;
+      showSettle();
+      return true;
+    }
+    G.settle = null; G.settleOpen = false; G.shopOpen = false; G.shopFromSettle = false;
+    G.phase = (phase === 'closing' || G.isClosing) ? 'closing' : 'playing';
+    G.isClosing = G.phase === 'closing';
+    G.running = true;
+    G.paused = false;
+    EL.pauseOverlay.classList.add('hidden');
+    save();
+    toast('DAY ' + G.day + ' · ' + clockStr() + ' 이어서 영업! 🍔');
+    return true;
   }
 
   /* ---------------- DOM refs ---------------- */
@@ -202,10 +445,10 @@
     'pillRating', 'ratingTxt', 'pillBranch', 'leftSub', 'btnDeliv', 'delivSec', 'delivBar', 'delivDrawer',
     'anchors', 'bub0', 'chipGrill', 'chipFry', 'chipAssemble', 'chipCounter', 'floats', 'recipeStrip', 'rsWho', 'rsChips', 'rsNext',
     'btnTrayTrash', 'tabs', 'toast', 'titleScreen', 'btnStart', 'startMeta', 'btnReset', 'pauseOverlay',
-    'shopModal', 'shopCash', 'shopClose', 'shopTabStaff', 'shopTabGear', 'shopTabMission', 'shopBody',
+    'shopModal', 'shopCash', 'shopClose', 'shopTabStaff', 'shopTabGear', 'shopTabMission', 'shopBody', 'shopBodyWrap', 'shopScrollCue',
     'settleModal', 'stDay', 'stServed', 'stMissed', 'stDeliv', 'stRev', 'stTip', 'stDelivPay', 'stIng', 'stWage', 'stWageList', 'stNet', 'stCash', 'stShort', 'settleShop', 'settleNext',
     'memoWrap', 'memoSheet', 'memoHead', 'memoCount', 'memoHeadClose', 'memoBody', 'memoCtx', 'memoCats', 'memoText', 'memoSave', 'memoHint', 'memoList', 'memoCopyBox',
-    'memoConfirm', 'memoFoot', 'memoClearYes', 'memoClearNo', 'memoCopy', 'memoClear', 'memoClose', 'btnCola', 'btnServe', 'btnUndo', 'btnBoardClear', 'plateCnt'
+    'memoConfirm', 'memoFoot', 'memoClearYes', 'memoClearNo', 'memoCopy', 'memoClear', 'memoClose', 'btnCola', 'btnServe', 'btnUndo', 'btnBoardClear', 'plateCnt', 'fryHeldBadge'
   ].forEach(id => { EL[id] = $(id); });
 
   /* ============================================================
@@ -235,6 +478,8 @@
   function applyMute() {
     if (master) master.gain.value = G.muted ? 0 : 0.5;
     EL.btnSound.textContent = G.muted ? '🔇' : '🔊';
+    /* v6: 소리 버튼 aria-pressed를 음소거 상태와 항상 동기화 */
+    if (EL.btnSound) EL.btnSound.setAttribute('aria-pressed', G.muted ? 'true' : 'false');
   }
   function tone(freq, dur, type, vol, delay, slideTo) {
     if (!AC || G.muted) return;
@@ -440,18 +685,28 @@
     renderer.toneMappingExposure = 1.03;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFShadowMap;
-    // graceful WebGL context loss handling (backgrounded phone / GPU reset)
+    // v6: graceful WebGL context loss handling (backgrounded phone / GPU reset)
+    // 1) 이벤트가 오는 즉시 진행 상황을 동기 저장 → 2) 복구 새로고침(무한 루프 방지 가드) → 3) 로드 후 스냅샷으로 그대로 이어서
     canvas.addEventListener('webglcontextlost', function (e) {
       e.preventDefault();
+      try { if (G.started) save(); } catch (e2) { }
       try { toast('화면을 다시 불러오는 중이에요…'); } catch (e2) { }
+      const now = Date.now();
+      if (now - glLostAt < 3000) return;
+      glLostAt = now;
       setTimeout(function () {
-        try { if (renderer && renderer.getContext().isContextLost()) { save(); location.reload(); } } catch (e3) { }
+        try {
+          if (renderer && renderer.getContext().isContextLost()) glTryRecoverReload();
+        } catch (e3) { }
       }, 1600);
     }, false);
     canvas.addEventListener('webglcontextrestored', function () {
       // three.js re-inits on restore, but some GPUs present a black frame afterwards — reload cleanly (progress is saved)
-      try { save(); } catch (e2) { }
-      setTimeout(function () { try { location.reload(); } catch (e3) { } }, 350);
+      try { if (G.started) save(); } catch (e2) { }
+      const now = Date.now();
+      if (now - glLostAt < 3000) return;
+      glLostAt = now;
+      setTimeout(function () { glTryRecoverReload(); }, 350);
     }, false);
 
     scene = new THREE.Scene();
@@ -1141,9 +1396,17 @@
     }
   }
 
+  /* v6: 주문 카드 단품/세트 태그 — 클래식 버거 ₩5,500 과 ₩8,000 이 한눈에 구분되게 */
+  function orderTagHTML(o) {
+    if (o.fries && o.cola) return '<span class="btag full">풀 세트</span>';
+    if (o.fries) return '<span class="btag set">감튀 세트</span>';
+    if (o.cola) return '<span class="btag set">콜라 세트</span>';
+    return '<span class="btag solo">단품</span>';
+  }
   function bubbleHTML(o) {
     const m = MENUS[o.menu];
     let html = '<div class="frow"><span class="bname">' + m.name + '</span><span class="bprice">' + fmtW(o.total) + '</span></div>' +
+      '<div class="btagRow">' + orderTagHTML(o) + '</div>' +
       '<div class="bicons"><span class="bic">' + m.emoji + '</span>' + (o.fries ? '<span class="bic">🍟</span>' : '') + (o.cola ? '<span class="bic">🥤</span>' : '') + '</div>' +
       '<div class="bpat"><i></i></div>';
     if (G.queue.length > 1) {
@@ -1211,6 +1474,7 @@
     G.queue.push(o);
     refreshBubbles();
     sfx('bell');
+    saveThrottled(900);
   }
 
   function timeoutCustomer(idx) {
@@ -1224,6 +1488,7 @@
     toast('손님이 화나서 가버렸어요… COMBO 초기화!');
     refreshBubbles();
     if (idx === 0) onFrontChanged();
+    saveThrottled(300);
   }
 
   function onFrontChanged() {
@@ -1248,6 +1513,7 @@
     if (!cost) return 0;
     G.cash -= cost;
     G.statsDay.ingCost = (G.statsDay.ingCost || 0) + cost;
+    saveThrottled(300); // v6: 재료를 쓸 때마다 진행 스냅샷 저장
     return cost;
   }
 
@@ -1416,6 +1682,7 @@
     addTrayFries(held.perfect);
     sfx('frylift');
     toast('🍟 보관대 → 트레이로 옮겼어요');
+    saveThrottled(300);
   }
 
   /* ---------- cola ---------- */
@@ -1488,7 +1755,7 @@
     const expected = rec[stack.length];
     const bdef = K.bins.find(b => b.ing === ing);
     if (bdef && bdef.lock && !G.up[bdef.lock]) {
-      if (by === 'player') { toast(INGS[ing].name + '은(는) 상점에서 메뉴를 해금해야 써요!'); sfx('bad'); shakeEl(BIN_EL[ing]); }
+      if (by === 'player') { toast(josa(INGS[ing].name, '은', '는') + ' 상점에서 메뉴를 해금해야 써요!'); sfx('bad'); shakeEl(BIN_EL[ing]); }
       return false;
     }
     if (ing !== expected) {
@@ -1538,6 +1805,7 @@
       toast('🍔 ' + MENUS[o.menu].name + ' 완성! 트레이로 갑니다');
     }
     updateRecipeStrip();
+    saveThrottled(300);
   }
 
   function undoBoard() {
@@ -1550,6 +1818,7 @@
     rebuildBoardVisual();
     sfx('click');
     updateRecipeStrip();
+    saveThrottled(300);
   }
   function clearBoard(byPlayer) {
     if (!G.board.stack.length) { if (byPlayer) toast('보드가 이미 비어 있어요'); return; }
@@ -1562,6 +1831,7 @@
     rebuildBoardVisual();
     if (byPlayer) { toast(back ? '🧽 보드를 비웠어요 (패티는 접시로)' : '🧽 보드를 비웠어요'); sfx('trash'); }
     updateRecipeStrip();
+    saveThrottled(300);
   }
 
   /* ---------- tray & serving ---------- */
@@ -1601,6 +1871,7 @@
     flyTrayAwayTo(up, null);
     sfx('trash');
     toast(hadDeliv ? '🧹 배달 버거를 버렸어요 (재료비는 이미 나갔어요)' : '🧹 트레이를 비웠어요');
+    saveThrottled(300);
   }
 
   function doServe(by) {
@@ -1879,7 +2150,8 @@
       return false;
     }
     d.prep = true;
-    if (!silent) { sfx('click'); toast('🍔 배달 조리 시작! 그릴·조립 탭에서 ' + MENUS[d.menu].name + '을(를) 만들어요'); }
+    if (!silent) { sfx('click'); toast('🍔 배달 조리 시작! 그릴·조립 탭에서 ' + josa(MENUS[d.menu].name, '을', '를') + ' 만들어요'); }
+    saveThrottled(300);
     return true;
   }
   function cancelDeliveryPrep() {
@@ -1888,6 +2160,7 @@
     d.prep = false;
     sfx('click');
     toast('⏹ 배달 조리를 취소했어요');
+    saveThrottled(300);
   }
   function packDelivery() {
     const d = G.delivery; if (!d) return false;
@@ -1936,18 +2209,20 @@
       const ok = startDeliveryPrep(true);
       if (ok && !wasPrep) {
         sfx('click');
-        toast(got.length ? ('🍱 ' + got.join('·') + ' 담았어요! 이제 🍔 ' + MENUS[d.menu].name + '을(를) 만들어요') : ('🍔 배달 조리 시작! 그릴·조립 탭에서 ' + MENUS[d.menu].name + '을(를) 만들어요'));
+        toast(got.length ? ('🍱 ' + got.join('·') + ' 담았어요! 이제 🍔 ' + josa(MENUS[d.menu].name, '을', '를') + ' 만들어요') : ('🍔 배달 조리 시작! 그릴·조립 탭에서 ' + josa(MENUS[d.menu].name, '을', '를') + ' 만들어요'));
       } else if (!got.length) {
         sfx('bad');
         toast(G.delivery.prep ? '아직 담을 게 없어요 — 그릴·조립 탭에서 배달 버거를 만들어 주세요' : '아직 담을 게 없어요 — 배달 버거를 먼저 만들어 주세요');
       }
     } else if (!got.length) {
       const miss = [];
-      if (d.fries && d.bag.fries < 1) miss.push('🍟 감튀');
-      if (d.cola && d.bag.cola < 1) miss.push('🥤 콜라');
-      toast('아직 ' + miss.join('·') + '가 필요해요!');
+      if (d.fries && d.bag.fries < 1) miss.push('🍟 ' + FRIES.name);
+      if (d.cola && d.bag.cola < 1) miss.push('🥤 ' + COLA.name);
+      if (miss.length === 1) toast('아직 ' + josa(miss[0], '이', '가') + ' 필요해요!');
+      else toast('아직 ' + miss.join('·') + '가 필요해요!');
       sfx('bad');
     }
+    saveThrottled(300);
     return got.length > 0;
   }
   function dispatchDelivery() {
@@ -2021,7 +2296,7 @@
     const bonusTxt = '배달 보너스 +' + Math.round(d.bonusPct * 100) + '%' + (d.tipPct ? ' · 2호점 팁 +' + Math.round(d.tipPct * 100) + '%' : '') + ' · ★+' + DELIV.pop.toFixed(1);
     html += '<div class="ddPay"><b>' + fmtW(d.payout) + '</b><em>' + bonusTxt + '</em></div>';
     if (d.prep) {
-      html += '<div class="ddPrep on"><span>🍔 <b>배달 조리 중</b> — 그릴·조립 탭에서 ' + shortName + '을 만들어요</span><button data-act="cancelprep">취소</button></div>';
+      html += '<div class="ddPrep on"><span>🍔 <b>배달 조리 중</b> — 그릴·조립 탭에서 ' + josa(m.name, '을', '를') + ' 만들어요</span><button data-act="cancelprep">취소</button></div>';
     } else if (!st.complete) {
       const need = !st.burger ? '🍔 버거 먼저' : ((!st.fries ? '🍟 감튀' : '') + (!st.cola ? '🥤 콜라' : ''));
       html += '<div class="ddPrep"><span>[🍱 포장 담기]를 누르면 트레이에서 바로 담고, 없는 메뉴는 조리를 안내해요</span></div>';
@@ -2125,7 +2400,9 @@
 
   function beginDay() {
     resetDayState();
+    G.settle = null; G.settleOpen = false; G.shopOpen = false; G.shopFromSettle = false;
     G.running = true;
+    G.phase = 'playing';
     G.paused = false;
     EL.pauseOverlay.classList.add('hidden');
     applyUnlocksVisual();
@@ -2137,16 +2414,21 @@
   function enterClosing() {
     if (G.isClosing) return;
     G.isClosing = true;
+    G.phase = 'closing';
     G.closeGrace = 0.6;
     if (G.delivery) cancelDeliveryOnClose(); // 마감 시간에는 배달 주문을 더 받지 않아요 (별점 불이익 없음)
+    /* v6: 마감 직전에 막 들어온 앞손님이 금방 쫓겨나지 않도록 마감 시작 시 최소 25초의 여유를 줌 */
+    for (const o of G.queue) { if (o.state === 'wait') o.pat = Math.max(o.pat, Math.min(o.maxPat, 25)); }
     const n = G.queue.length;
     toast(n > 0 ? ('🌙 마감 시간! 기다리는 손님 ' + n + '명만 받고 끝내요') : '🌙 마감 시간! 오늘 영업 끝!');
     sfx('bell');
+    save();
   }
 
   function endDay(manual) {
     if (!G.running) return;
     G.running = false;
+    G.phase = 'settlement';
     G.isClosing = false; G.closeGrace = 0;
     for (const o of G.queue) { const c = custObjs.get(o.id); if (c) removeObjFromScene(c.group); }
     custObjs.clear(); G.queue = [];
@@ -2177,7 +2459,8 @@
     G.settle = { day: G.day, served: G.statsDay.served, missed: G.statsDay.missed, deliver: G.statsDay.deliver || 0, delivMissed: G.statsDay.delivMissed || 0,
       rev: rev, tip: tip, delivPay: delivPay, ingCost: ingCost, wage: wage, wageList: wageList,
       net: rev + tip + delivPay - ingCost - wage, cash: Math.round(G.cash), short: short, rating: G.rating };
-    save();
+    G.settleOpen = false;
+    save(); // v6: 정산서 진입 즉시 phase='settlement' + 정산 데이터를 저장 (새로고침해도 DAY 1 로 돌아가지 않음)
     sfx('dayend');
     showSettle();
   }
@@ -2236,7 +2519,7 @@
   /* ============================================================
      HUD UPDATES
      ============================================================ */
-  const ui = { day: null, cash: null, combo: null, stripKey: null, toastT: 0, alert: {}, busy: {}, closing: false, closingTxt: null };
+  const ui = { day: null, cash: null, combo: null, stripKey: null, toastT: 0, alert: {}, busy: {}, closing: false, closingTxt: null, heldN: -1 };
   function clockStr() {
     const totalMin = CFG.dayStartH * 60 + Math.floor(G.dayClock / CFG.dayLen * CFG.dayHours * 60);
     const hh = Math.floor(totalMin / 60), mm = totalMin % 60;
@@ -2269,7 +2552,7 @@
     d.textContent = text;
     d.style.left = x.toFixed(1) + 'px'; d.style.top = y.toFixed(1) + 'px';
     EL.floats.appendChild(d);
-    setTimeout(() => { if (d.parentNode) d.parentNode.removeChild(d); }, 1200);
+    setTimeout(() => { if (d.parentNode) d.parentNode.removeChild(d); }, 1550);
   }
   function floatTextWorld(x, y, z, text, cls) {
     _v3.set(x, y, z).project(camera);
@@ -2277,6 +2560,33 @@
     floatTextScreen((_v3.x * 0.5 + 0.5) * innerWidth, (-_v3.y * 0.5 + 0.5) * innerHeight, text, cls);
   }
   function flashFloat(x, y, z, text, cls) { floatTextWorld(x, y, z, text, cls); }
+
+  /* v6: 버거가 완성됐는데 사이드(감튀·콜라)가 아직 없으면 튀김/서빙 탭 알림 점을 계속 켜 둔다 */
+  function sideNeeds(o) {
+    const res = { burgerDone: false, fries: false, cola: false };
+    if (!o) return res;
+    const deliv = isDelivOrder(o);
+    const t = G.tray, bag = (deliv && G.delivery) ? G.delivery.bag : null;
+    const onTray = !!(t.burger && t.burger.menu === o.menu && (deliv ? !!t.burger.deliv : !t.burger.deliv));
+    const done = deliv ? (!!(bag && bag.burger) || onTray) : onTray;
+    res.burgerDone = done;
+    if (!done) return res;
+    const haveFries = deliv ? (bag.fries >= 1 || t.fries >= 1 || G.warmer.some(w => !!w)) : t.fries >= 1;
+    const haveCola = deliv ? (bag.cola >= 1 || t.cola >= 1) : t.cola >= 1;
+    res.fries = !!(o.fries && !haveFries);
+    res.cola = !!(o.cola && !haveCola);
+    return res;
+  }
+  function deliverySideNeeds() {
+    const res = { fries: false, cola: false };
+    const d = G.delivery; if (!d) return res;
+    const t = G.tray;
+    const gotBurger = !!d.bag.burger || !!(t.burger && t.burger.menu === d.menu && t.burger.deliv);
+    if (!gotBurger) return res;
+    res.fries = !!(d.fries && !(d.bag.fries >= 1 || t.fries >= 1 || G.warmer.some(w => !!w)));
+    res.cola = !!(d.cola && !(d.bag.cola >= 1 || t.cola >= 1));
+    return res;
+  }
 
   function updateHUD() {
     // clock / day
@@ -2383,7 +2693,12 @@
       const next = recipeOf(co)[G.board.stack.length];
       if (!G.staff.assemble.hired && (next !== 'patty' || G.plate.length > 0)) aAssemble = true;
     }
-    aServe = ready && !G.staff.counter.hired; // 카운터 알바가 서빙하면 사장이 누를 필요 없음
+    /* v6: 버거 완성 후 남은 감튀/콜라 — 튀김/서빙 탭 알림 점 유지 (사장이 직접 해야 할 때) */
+    const sd = sideNeeds(co);
+    const ddSide = (G.delivery && G.delivery !== co) ? deliverySideNeeds() : { fries: false, cola: false };
+    if ((sd.fries || ddSide.fries) && !fHired) aFry = true;
+    if ((sd.cola || ddSide.cola) && !G.staff.counter.hired) aServe = true;
+    aServe = (ready && !G.staff.counter.hired) || aServe; // 카운터 알바가 서빙하면 사장이 누를 필요 없음
     setTabAlert('grill', aGrill); setTabAlert('fry', aFry); setTabAlert('assemble', aAssemble); setTabAlert('serve', aServe);
     setTabBusy('grill', staffBusy('grill')); setTabBusy('fry', staffBusy('fry'));
     setTabBusy('assemble', staffBusy('assemble')); setTabBusy('serve', staffBusy('counter'));
@@ -2400,6 +2715,13 @@
       if (el._lbl !== lbl) { el.querySelector('.wlbl').textContent = lbl; el._lbl = lbl; }
       const emo = held ? '' : '＋';
       if (el._emo !== emo) { el.querySelector('.wemo').textContent = emo; el._emo = emo; }
+    }
+    /* v6: 감튀 보관대에 담긴 개수 배지를 튀김 탭에 표시 */
+    const heldN = G.warmer.filter(w => !!w).length;
+    if (ui.heldN !== heldN && EL.fryHeldBadge) {
+      ui.heldN = heldN;
+      EL.fryHeldBadge.textContent = String(heldN);
+      EL.fryHeldBadge.classList.toggle('hidden', heldN <= 0);
     }
   }
   function setTabAlert(f, on) {
@@ -2695,6 +3017,17 @@
     } else {
       body.innerHTML = missionHTML();
     }
+    /* v6: 스크롤 힌트 — 더 있는데 잘려 보이면 아래 페이드 + '↓ 스크롤' 표시 (끝까지 내리면 사라짐) */
+    body.scrollTop = 0;
+    updateShopScrollCue();
+    requestAnimationFrame(updateShopScrollCue);
+  }
+  function updateShopScrollCue() {
+    const body = EL.shopBody, wrap = EL.shopBodyWrap, cue = EL.shopScrollCue;
+    if (!body || !wrap) return;
+    const can = body.scrollHeight - body.scrollTop - body.clientHeight > 6;
+    wrap.classList.toggle('can-scroll', can);
+    if (cue) cue.classList.toggle('hidden', !can);
   }
   function buyAction(kind, role, up, id) {
     if (kind === 'locked') {
@@ -2747,7 +3080,8 @@
     if (kind === 'staffHire') spawnStaffModel(role);
     applyUnlocksVisual();
     applyStoreLevelVisual();
-    save();
+    if (G.settle) G.settle.cash = Math.round(G.cash); // v6: 정산 중 구매 즉시 정산 스냅샷에도 반영
+    save(); // v6: 정산 중 구매·강화·미션 수령도 즉시 저장
     sfx(kind === 'staffUp' || kind === 'mission' || kind === 'branch2' ? 'levelup' : 'buy');
     toast('✅ ' + label);
     renderShop();
@@ -3021,6 +3355,7 @@
       renderer.setSize(w, h, false);
     }
     if (camera) { camera.aspect = w / h; camera.updateProjectionMatrix(); }
+    if (EL.shopModal && !EL.shopModal.classList.contains('hidden')) updateShopScrollCue();
   }
 
   /* ============================================================
@@ -3068,6 +3403,7 @@
       ev.preventDefault();
       buyAction(btn.dataset.kind, btn.dataset.role, btn.dataset.up, btn.dataset.id);
     });
+    EL.shopBody.addEventListener('scroll', updateShopScrollCue, { passive: true });
 
     /* v5: 🛵 배달 배지 + 드로어 */
     EL.btnDeliv.addEventListener('pointerdown', ev => {
@@ -3140,8 +3476,14 @@
     window.addEventListener('resize', onResize);
     window.addEventListener('orientationchange', () => setTimeout(onResize, 250));
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden && G.running && !isPaused()) setPaused(true);
+      if (document.hidden) {
+        if (G.running && !isPaused()) setPaused(true);
+        if (G.started) save(); // v6: 앱이 백그라운드로 가기 직전 진행 스냅샷 저장
+      }
     });
+    /* v6: 페이지를 떠나기 전(새로고침·닫기)에도 무조건 동기 저장 */
+    window.addEventListener('pagehide', () => { if (G.started) save(); });
+    window.addEventListener('beforeunload', () => { if (G.started) save(); });
     // double-tap zoom guard
     let lastTouchEnd = 0;
     document.addEventListener('touchend', function (e) {
@@ -3169,7 +3511,7 @@
      MAIN LOOP
      ============================================================ */
   function updateGame(dt) {
-    if (!G.isClosing) {
+    if (!G.isClosing && G.phase !== 'closing') {
       G.dayClock += dt;
       if (G.dayClock >= CFG.dayLen) { G.dayClock = CFG.dayLen; enterClosing(); }
     }
@@ -3215,7 +3557,7 @@
     }
   }
 
-  let lastT = 0;
+  let lastT = 0, autoSaveAcc = 0;
   function frame(now) {
     requestAnimationFrame(frame);
     let dt = (now - lastT) / 1000;
@@ -3225,7 +3567,12 @@
     if (window.__bbTimeScale && window.__bbTimeScale > 0) dt *= window.__bbTimeScale;
     clockT += dt;
     const paused = isPaused();
-    if (!paused && G.running) updateGame(dt);
+    if (!paused && G.running) {
+      updateGame(dt);
+      /* v6: 영업 중에는 ~1.8초마다 자동 저장 (시계·손님·트레이·통계 스냅샷) */
+      autoSaveAcc += dt;
+      if (autoSaveAcc >= 1.8) { autoSaveAcc = 0; if (G.running) save(); }
+    }
     updateCamera(dt);
     updateVisuals(dt, paused);
     updateFlyers(paused ? 0 : dt);
@@ -3252,8 +3599,10 @@
     applyUnlocksVisual();
     applyStoreLevelVisual();
     for (const role of STAFF_ORDER) if (G.staff[role].hired) { spawnStaffModel(role); if (V.staff[role]) V.staff[role].pop = 1; }
-    // title state
-    if (hasSave) {
+    // title state / v6: 진행 중 스냅샷(영업·마감·정산)이 있으면 새로고침·WebGL 복구 직후 그대로 이어서
+    if (loadedPhase && loadedSnap) {
+      resumeFromSave();
+    } else if (hasSave) {
       EL.btnStart.textContent = '▶ 이어서 영업 (DAY ' + G.day + ')';
       EL.startMeta.textContent = 'DAY ' + G.day + ' · ' + fmtW(G.cash) + ' · 알바 ' + staffCount() + '/4 · ★' + G.rating.toFixed(1) + (G.storeLevel >= 2 ? ' · 🏪 2호점' : '');
       EL.btnReset.classList.remove('hidden');
@@ -3298,10 +3647,16 @@
           return { id: G.delivery.id, menu: G.delivery.menu, fries: G.delivery.fries, cola: G.delivery.cola, orderTotal: G.delivery.orderTotal, payout: G.delivery.payout, bonusPct: G.delivery.bonusPct, tipPct: G.delivery.tipPct, timeLeft: +G.delivery.timeLeft.toFixed(1), maxTime: G.delivery.maxTime, prep: G.delivery.prep, bag: Object.assign({}, G.delivery.bag), complete: st.complete };
         })() : null,
         delivOpen: G.delivOpen, boardFor: G.board.for, canShopBuy: canShopBuy(),
+        phase: currentPhase(), saveCount: saveCount, lastSaveAt: lastSaveAt,
+        heldFries: G.warmer.filter(w => !!w).length,
         prices: { classic: priceAt(MENUS.classic.price), bacon: priceAt(MENUS.bacon.price), double: priceAt(MENUS.double.price), fries: priceAt(FRIES.price), cola: priceAt(COLA.price) },
         ingCost: ING_COST,
       };
     },
+    josa: josa, hasBatchim: hasBatchim,
+    saveNow: function () { save(); return { count: saveCount, savedAt: lastSaveAt }; },
+    glRecoveryReload: function () { return glTryRecoverReload(); },
+    refreshBubbles: function () { refreshBubbles(); updateHUD(); },
     setCash: function (n) { G.cash = n; updateHUD(); },
     anchorRect: function (sel) {
       const el = typeof sel === 'string' ? document.querySelector(sel) : sel;
