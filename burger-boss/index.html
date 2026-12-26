@@ -1,0 +1,640 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#2a1c10">
+<title>수제버거 사장님</title>
+<style>
+:root{
+  --cream:#fff4dd; --cream2:#fdecc9; --amber:#f2b63c; --amber2:#ffd772;
+  --brown:#5a3a1a; --brown2:#3d2712; --line:#b97a25; --line2:#8a5a2c;
+  --green:#3fae58; --red:#d9534f;
+}
+*{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+html{font-size:16px;}
+html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#2a1c10;}
+body{
+  font-family:Jua,'Apple SD Gothic Neo',Pretendard,'Noto Sans CJK KR',sans-serif;
+  color:var(--brown);
+  user-select:none; -webkit-user-select:none; touch-action:manipulation;
+  -webkit-touch-callout:none;
+}
+button{font-family:inherit; color:inherit; border:none; background:none; padding:0; margin:0; cursor:pointer; touch-action:manipulation;}
+button:active{filter:brightness(.94);}
+.hidden{display:none !important;}
+
+#scene{position:fixed; inset:0; width:100%; height:100%; display:block; touch-action:none;}
+
+/* ================= HUD ================= */
+#hud{position:fixed; inset:0; pointer-events:none; z-index:5;}
+#topbar{
+  position:absolute; left:0; right:0; top:0;
+  display:flex; align-items:flex-start; justify-content:space-between;
+  padding:calc(.5rem + env(safe-area-inset-top)) calc(.55rem + env(safe-area-inset-right)) 0 calc(.55rem + env(safe-area-inset-left));
+}
+.pill{
+  display:flex; align-items:center; gap:.3rem; height:2.3rem; padding:0 .8rem;
+  border-radius:1.3rem; background:linear-gradient(#fff8e8,#fdecc9);
+  border:.16rem solid var(--line); box-shadow:0 .14rem 0 rgba(90,55,20,.38);
+  font-size:.96rem; font-weight:900; color:var(--brown); position:relative; overflow:hidden; white-space:nowrap;
+}
+.pill .won{
+  width:1.3rem; height:1.3rem; border-radius:50%; background:radial-gradient(#ffe27a,#e8a21c);
+  border:.1rem solid #a86b14; display:flex; align-items:center; justify-content:center;
+  font-size:.8rem; font-weight:900; color:#7a4a10; flex:none;
+}
+#pillDay{padding-bottom:.05rem;}
+#dayFill{position:absolute; left:0; bottom:0; height:.22rem; width:0%; background:linear-gradient(90deg,#f2b63c,#e0673a);}
+.topC{position:absolute; left:50%; transform:translateX(-50%); top:calc(.5rem + env(safe-area-inset-top)); display:flex;}
+.topR{display:flex; align-items:center; gap:.3rem;}
+.pill.combo{transition:transform .15s;}
+.pill.combo.hot{background:linear-gradient(#fff0c2,#ffd772); border-color:#e08a1c; box-shadow:0 .14rem 0 rgba(120,70,10,.45), 0 0 .5rem rgba(255,190,60,.65);}
+.pill.combo.pop{transform:scale(1.18);}
+.tb{
+  pointer-events:auto; min-width:2.3rem; height:2.3rem; padding:0 .45rem;
+  border-radius:.75rem; background:linear-gradient(#fff8e8,#fdecc9);
+  border:.16rem solid var(--line); box-shadow:0 .14rem 0 rgba(90,55,20,.38);
+  font-size:1.02rem; font-weight:900; display:flex; align-items:center; justify-content:center; gap:.2rem;
+  position:relative; flex:none;
+}
+.tb span.txt{font-size:.78rem;}
+.tb:active{transform:translateY(.1rem); box-shadow:none;}
+#memoBadge{
+  position:absolute; top:-.35rem; right:-.35rem; min-width:1.05rem; height:1.05rem; padding:0 .22rem;
+  border-radius:.6rem; background:#d9534f; color:#fff; font-size:.62rem; font-weight:900;
+  display:flex; align-items:center; justify-content:center; border:.1rem solid #fff6e2;
+}
+
+/* ---- anchors layer ---- */
+#anchors{position:absolute; inset:0; pointer-events:none;}
+#anchors > *{position:absolute; left:0; top:0; pointer-events:auto; will-change:transform;}
+.ringbtn{
+  width:2.55rem; height:2.55rem; border-radius:50%; background:transparent; position:relative; overflow:visible;
+}
+.ringbtn .ring{
+  position:absolute; inset:0; border-radius:50%; pointer-events:none;
+  background:conic-gradient(var(--rc,#f2b63c) calc(var(--p,0) * 1turn), rgba(40,26,12,.42) 0);
+  -webkit-mask:radial-gradient(closest-side, transparent 70%, #000 72%);
+  mask:radial-gradient(closest-side, transparent 70%, #000 72%);
+  filter:drop-shadow(0 0 .1rem rgba(0,0,0,.35));
+}
+.ringbtn .ringcore{
+  position:absolute; inset:24%; border-radius:50%; pointer-events:none;
+  background:rgba(255,248,230,.12); border:.06rem dashed rgba(255,240,210,.45);
+}
+.ringbtn .rlbl{
+  position:absolute; top:calc(100% - .15rem); left:50%; transform:translateX(-50%);
+  font-size:.52rem; font-weight:900; white-space:nowrap; padding:.07rem .26rem; border-radius:.45rem;
+  background:rgba(48,30,14,.82); color:#ffe9b8; line-height:1.15; pointer-events:none;
+  transition:transform .08s;
+}
+.ringbtn.perfect .ring{filter:drop-shadow(0 0 .2rem rgba(90,240,120,.95));}
+.ringbtn.perfect .rlbl{background:#2e8f45; color:#fff; transform:translateX(-50%) scale(1.12);}
+.ringbtn.burnt .rlbl{background:#a52c24; color:#fff;}
+.ringbtn.locked .ringcore{display:none;}
+.ringbtn.locked .ring{background:rgba(40,26,12,.32); -webkit-mask:none; mask:none; display:flex; align-items:center; justify-content:center;}
+.ringbtn.locked .ring::after{content:'🔒'; font-size:.85rem; position:absolute; left:50%; top:50%; transform:translate(-50%,-50%);}
+.ringbtn.locked .rlbl{display:none;}
+.ringbtn.empty .ringcore{display:flex; align-items:center; justify-content:center; font-style:normal; color:#fff3d6;}
+.ringbtn.empty .ringcore::after{content:'＋'; font-size:.95rem; font-weight:900; opacity:.9;}
+
+.bin{
+  width:2.55rem; min-height:2.5rem; padding:.1rem .1rem .14rem; border-radius:.62rem;
+  background:linear-gradient(rgba(255,248,232,.94), rgba(250,232,200,.94));
+  border:.14rem solid var(--line); box-shadow:0 .14rem 0 rgba(70,45,20,.45);
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:0;
+  transition:transform .07s;
+}
+.bin:active{transform:translateY(.12rem) scale(.95); box-shadow:none;}
+.bin .bEmo{font-size:1.1rem; line-height:1.12; pointer-events:none;}
+.bin .bLbl{font-size:.6rem; font-weight:900; line-height:1.05; color:#5a3a1a; pointer-events:none;}
+.bin.locked{filter:grayscale(.75) brightness(.86);}
+.bin.locked .bEmo{opacity:.35;}
+.bin.deny{animation:shake .28s;}
+.bin.pulse{box-shadow:0 0 0 .14rem #ffd772, 0 0 .5rem rgba(255,200,70,.9), 0 .14rem 0 rgba(70,45,20,.45);}
+
+.bin.platebtn{position:relative;}
+.bin.platebtn.dim{filter:grayscale(.55) brightness(.88);}
+.bin.platebtn.pulse{box-shadow:0 0 0 .14rem #ffd772, 0 0 .5rem rgba(255,200,70,.9), 0 .14rem 0 rgba(70,45,20,.45); animation:nextPulse .7s infinite alternate;}
+.pcnt{
+  position:absolute; top:-.34rem; right:-.34rem; min-width:1.15rem; height:1.15rem; padding:0 .2rem; border-radius:.62rem;
+  background:#e04a3a; color:#fff; font-size:.62rem; font-weight:900; display:flex; align-items:center; justify-content:center;
+  border:.1rem solid #fff3dc; box-shadow:0 .08rem .16rem rgba(0,0,0,.25);
+}
+.rsBtn{
+  pointer-events:auto; width:1.8rem; height:1.8rem; border-radius:.55rem; background:#fff3da; border:.12rem solid var(--line);
+  font-size:.86rem; font-weight:900; display:flex; align-items:center; justify-content:center; flex:none;
+  box-shadow:0 .1rem 0 rgba(80,55,25,.3);
+}
+.rsBtn:active{transform:translateY(.08rem); box-shadow:none;}
+.bigact{
+  width:2.85rem; min-height:2.6rem; padding:.12rem; border-radius:.7rem; position:relative; overflow:hidden;
+  background:linear-gradient(rgba(255,248,232,.94), rgba(250,232,200,.94));
+  border:.14rem solid var(--line); box-shadow:0 .14rem 0 rgba(70,45,20,.45);
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+}
+.bigact .bEmo{font-size:1.3rem; line-height:1.15;}
+.bigact .bLbl{font-size:.62rem; font-weight:900;}
+.bigact .prog{position:absolute; left:0; bottom:0; height:.24rem; width:0%; background:#3fae58;}
+.bigact.pouring .prog{width:var(--p,0%);}
+
+.serveBtn{
+  height:2.3rem; padding:0 .85rem; border-radius:1.2rem; display:flex; align-items:center; gap:.25rem;
+  background:linear-gradient(#ffe08a,#f2b63c); border:.16rem solid #a8671b;
+  box-shadow:0 .16rem 0 rgba(80,50,15,.5); font-size:.92rem; font-weight:900; color:#3d2712; white-space:nowrap;
+}
+.serveBtn:active{transform:translateY(.12rem); box-shadow:none;}
+.serveBtn.ready{animation:readyPulse .8s infinite alternate; background:linear-gradient(#b8f08a,#4cc65a); border-color:#1f7a33; color:#0d3a18;}
+.serveBtn.empty{opacity:.72;}
+.boardBtn{
+  width:2.35rem; height:2.35rem; border-radius:.7rem; font-size:1.05rem; font-weight:900;
+  background:linear-gradient(rgba(255,248,232,.94), rgba(250,232,200,.94));
+  border:.14rem solid var(--line); box-shadow:0 .14rem 0 rgba(70,45,20,.45);
+  display:flex; align-items:center; justify-content:center;
+}
+.boardBtn:active{transform:translateY(.1rem); box-shadow:none;}
+
+#btnTrayTrash{
+  position:absolute; right:calc(.6rem + env(safe-area-inset-right)); bottom:calc(3.6rem + env(safe-area-inset-bottom));
+  pointer-events:auto; height:2.1rem; padding:0 .7rem; border-radius:1.1rem; font-size:.74rem; font-weight:900;
+  background:linear-gradient(#fff1e8,#f7d6c8); border:.14rem solid #c0604d; color:#8a2c1c;
+  box-shadow:0 .12rem 0 rgba(80,40,30,.35);
+}
+
+/* ---- bubbles ---- */
+#bubbles{position:absolute; inset:0; pointer-events:none;}
+.bubble{position:absolute; left:0; top:0; will-change:transform;}
+.fbub{
+  width:10.4rem; background:#fffaf0; border:.16rem solid #b97a25; border-radius:1.1rem;
+  padding:.4rem .55rem .45rem; box-shadow:0 .2rem 0 rgba(90,55,20,.3);
+}
+.fbub::after{
+  content:''; position:absolute; left:2.1rem; bottom:-.56rem; width:.85rem; height:.85rem;
+  background:#fffaf0; border-right:.16rem solid #b97a25; border-bottom:.16rem solid #b97a25;
+  transform:rotate(45deg); border-radius:0 0 .22rem 0;
+}
+.fbub .frow{display:flex; justify-content:space-between; align-items:center; gap:.4rem;}
+.fbub .bname{font-size:.8rem; font-weight:900; color:#3d2712; white-space:nowrap;}
+.fbub .bprice{font-size:.74rem; font-weight:900; color:#b45309; white-space:nowrap;}
+.fbub .bicons{display:flex; justify-content:center; gap:.4rem; font-size:1.72rem; line-height:1.25; padding:.05rem 0 .12rem;}
+.fbub .bnext{font-size:.62rem; font-weight:900; color:#7a5a2c; margin-top:.22rem; text-align:right; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+.fbub .bpat{height:.4rem; border-radius:.3rem; background:#eadfc8; overflow:hidden;}
+.fbub .bpat i{display:block; height:100%; width:100%; background:#3fae58; border-radius:.3rem;}
+.qb{
+  background:#fffaf0; border:.14rem solid #b97a25; border-radius:.9rem; padding:.18rem .38rem .26rem;
+  box-shadow:0 .15rem 0 rgba(90,55,20,.28); width:3.5rem;
+}
+.qb .qrow{display:flex; justify-content:center; gap:.1rem; font-size:.86rem; line-height:1.15;}
+.qb .qpat{height:.24rem; border-radius:.2rem; background:#eadfc8; overflow:hidden; margin-top:.12rem;}
+.qb .qpat i{display:block; height:100%; width:100%; background:#3fae58;}
+
+/* ---- staff chips ---- */
+.chip{
+  position:absolute; left:0; top:0; will-change:transform; pointer-events:none;
+  display:flex; align-items:center; gap:.15rem; padding:.1rem .4rem; border-radius:.7rem;
+  background:rgba(48,30,14,.82); color:#ffe9b8; font-size:.62rem; font-weight:900; white-space:nowrap;
+  border:.08rem solid rgba(255,220,150,.4);
+}
+
+/* ---- floats ---- */
+#floats{position:absolute; inset:0; pointer-events:none; overflow:hidden;}
+.floatTxt{
+  position:absolute; left:0; top:0; transform:translate(-50%,-50%); white-space:nowrap;
+  font-weight:900; font-size:1.05rem; color:#fff6d8; text-shadow:0 .08rem 0 #7a4a10, 0 0 .3rem rgba(0,0,0,.5);
+  animation:floatUp 1.15s ease-out forwards; pointer-events:none;
+}
+.floatTxt.gold{color:#ffe066; font-size:1.3rem;}
+.floatTxt.tip{color:#a8f0a0; font-size:.85rem;}
+.floatTxt.bad{color:#ff9a8a;}
+.floatTxt.perfect{color:#9df7a8; font-size:.95rem;}
+
+/* ---- recipe strip ---- */
+#recipeStrip{
+  position:absolute; left:50%; transform:translateX(-50%); top:calc(3.2rem + env(safe-area-inset-top));
+  display:flex; align-items:center; gap:.3rem; padding:.14rem .5rem; border-radius:1.1rem;
+  background:rgba(255,247,229,.94); border:.14rem solid var(--line); box-shadow:0 .14rem 0 rgba(90,55,20,.3);
+  font-size:.64rem; font-weight:900; white-space:nowrap; max-width:96vw; pointer-events:none;
+}
+#rsWho{color:#3d2712;}
+#rsChips{display:flex; align-items:center; gap:.16rem;}
+.rchip{
+  display:inline-flex; align-items:center; gap:.08rem; height:1.32rem; padding:0 .2rem; border-radius:.48rem;
+  background:#f0e2c6; font-size:.82rem; line-height:1; opacity:.66;
+}
+.rchip.done{background:#cdeecb; opacity:.9; color:#1f6a2e; font-size:.74rem;}
+.rchip.next{background:#ffe08a; opacity:1; box-shadow:0 0 0 .1rem #e08a1c; animation:nextPulse .7s infinite alternate;}
+.rchip em{font-style:normal; font-size:.56rem; padding-right:.1rem; color:#5a3a1a;}
+#rsNext{color:#b45309; margin-right:.15rem;}
+
+/* ---- bottom tabs ---- */
+#tabs{
+  position:absolute; left:50%; transform:translateX(-50%); bottom:calc(.3rem + env(safe-area-inset-bottom));
+  display:flex; gap:.18rem; padding:.22rem; border-radius:1.15rem;
+  background:linear-gradient(#fff8e8,#fdecc9); border:.16rem solid var(--line);
+  box-shadow:0 .16rem 0 rgba(90,55,20,.4);
+  pointer-events:auto;
+}
+.tab{
+  width:5.1rem; height:2.3rem; border-radius:.9rem; display:flex; align-items:center; justify-content:center; gap:.22rem;
+  font-size:.82rem; font-weight:900; color:#7a5a30; position:relative; pointer-events:auto;
+  transition:transform .08s;
+}
+.tab .tIco{font-size:1.02rem;}
+.tab.on{
+  background:linear-gradient(#ffe08a,#f2b63c); color:#3d2712;
+  box-shadow:0 .14rem 0 rgba(130,80,15,.55); transform:translateY(-.12rem);
+}
+.tab.alert::after{
+  content:''; position:absolute; top:.18rem; right:.32rem; width:.5rem; height:.5rem; border-radius:50%;
+  background:#e04a3a; box-shadow:0 0 0 .1rem #fff2d0; animation:blink .5s infinite alternate;
+}
+
+/* ---- toast ---- */
+#toast{
+  position:absolute; left:50%; top:calc(3.35rem + env(safe-area-inset-top)); transform:translateX(-50%);
+  padding:.36rem .9rem; border-radius:1rem; background:rgba(48,30,14,.9); color:#ffe9b8;
+  font-size:.82rem; font-weight:900; white-space:nowrap; max-width:92vw; overflow:hidden; text-overflow:ellipsis;
+  box-shadow:0 .16rem 0 rgba(0,0,0,.3); transition:opacity .25s; opacity:0; pointer-events:none; z-index:60;
+}
+#toast.on{opacity:1;}
+
+/* ================= MODALS ================= */
+.modal{
+  position:fixed; inset:0; display:flex; align-items:center; justify-content:center; z-index:40;
+  background:rgba(30,20,10,.58);
+  padding:calc(.4rem + env(safe-area-inset-top)) calc(.5rem + env(safe-area-inset-right)) calc(.4rem + env(safe-area-inset-bottom)) calc(.5rem + env(safe-area-inset-left));
+}
+.card{
+  background:linear-gradient(#fff8e6,#f7e6c4); border:.18rem solid var(--line2); border-radius:1.2rem;
+  box-shadow:0 .5rem 1.6rem rgba(0,0,0,.45); display:flex; flex-direction:column; overflow:hidden; min-height:0;
+}
+
+/* title */
+#titleScreen{background:linear-gradient(rgba(30,20,10,.35), rgba(30,20,10,.72)); z-index:45;}
+.titleCard{
+  width:min(30rem, 95vw); text-align:center; padding:1.1rem 1.4rem 1rem;
+  background:linear-gradient(#fff8e6,#f7e6c4); border:.2rem solid var(--line2); border-radius:1.5rem;
+  box-shadow:0 .6rem 1.8rem rgba(0,0,0,.5); position:relative;
+}
+.tTop{font-size:.78rem; font-weight:900; color:#b45309; letter-spacing:.04rem;}
+.titleCard h1{
+  margin:.15rem 0 .35rem; font-size:2.5rem; font-weight:900; color:#4a2c0c; letter-spacing:.04rem;
+  text-shadow:0 .14rem 0 #ffd772, 0 .22rem 0 rgba(120,70,10,.35);
+}
+.tHow{display:flex; justify-content:center; gap:.4rem; margin:.2rem 0 .45rem;}
+.th{
+  flex:1; max-width:7rem; background:#fffaf0; border:.12rem solid #d9b06a; border-radius:.8rem;
+  padding:.3rem .15rem .3rem; position:relative; display:flex; flex-direction:column; align-items:center; gap:.05rem;
+}
+.th b{position:absolute; left:-.25rem; top:-.35rem; width:1.15rem; height:1.15rem; border-radius:50%; background:#f2b63c; border:.1rem solid #a8671b; font-size:.62rem; display:flex; align-items:center; justify-content:center;}
+.th span{font-size:1.3rem; line-height:1.1;}
+.th em{font-style:normal; font-size:.6rem; font-weight:900; color:#5a3a1a;}
+.tSub{font-size:.76rem; font-weight:800; color:#7a5a30; line-height:1.45; margin:.15rem 0 .55rem;}
+#btnStart{
+  display:block; width:100%; height:3rem; border-radius:1rem; font-size:1.22rem; font-weight:900; color:#3d2712;
+  background:linear-gradient(#ffe08a,#f2b63c); border:.18rem solid #a8671b; box-shadow:0 .2rem 0 rgba(100,60,15,.5);
+}
+#btnStart:active{transform:translateY(.14rem); box-shadow:none;}
+#startMeta{margin-top:.45rem; font-size:.72rem; font-weight:900; color:#8a5a2c;}
+.madeby{font-size:.64rem; font-weight:900; color:#a07a48; letter-spacing:.06rem; margin-top:.3rem;}
+#btnReset{margin-top:.3rem; font-size:.62rem; font-weight:800; color:#a07a48; text-decoration:underline;}
+
+/* pause */
+#pauseOverlay{z-index:42; background:rgba(30,20,10,.45);}
+.pauseCard{
+  text-align:center; font-size:1.5rem; font-weight:900; color:#ffe9b8; padding:1.2rem 2rem;
+  background:rgba(48,30,14,.88); border-radius:1.2rem; border:.16rem solid #b97a25;
+  display:flex; flex-direction:column; gap:.35rem; align-items:center;
+}
+.pauseCard small{font-size:.76rem; color:#e8c98a; font-weight:800;}
+
+/* shop */
+.shopCard{width:min(40rem, 96vw); max-height:96vh;}
+.mHead{display:flex; align-items:center; gap:.5rem; padding:.5rem .7rem .4rem; flex:none;}
+.mTitle{font-size:1.08rem; font-weight:900; color:#3d2712; flex:1;}
+.mCash{font-size:.78rem; font-weight:900; color:#7a5a30; background:#fffaf0; border:.1rem solid #d9b06a; border-radius:.8rem; padding:.15rem .55rem;}
+.mCash b{color:#b45309; font-size:.92rem;}
+.xBtn{width:2.1rem; height:2.1rem; border-radius:.65rem; background:#3d2712; color:#ffe8b0; font-size:1rem; font-weight:900; flex:none;}
+.mTabs{display:flex; gap:.3rem; padding:0 .7rem; flex:none;}
+.mTab{flex:1; height:2.05rem; border-radius:.7rem .7rem 0 0; background:#ead7b2; font-size:.8rem; font-weight:900; color:#7a5a30; border:.12rem solid #c9a55e; border-bottom:none;}
+.mTab.on{background:#fffaf0; color:#3d2712; box-shadow:inset 0 .16rem 0 #f2b63c;}
+.mBody{flex:1; min-height:0; overflow-y:auto; -webkit-overflow-scrolling:touch; overscroll-behavior:contain; touch-action:pan-y; padding:.5rem .7rem .7rem; background:#fffaf0; border-top:.12rem solid #c9a55e;}
+.wageNote{font-size:.68rem; font-weight:900; color:#8a5a2c; margin:0 0 .4rem; display:flex; justify-content:space-between; gap:.5rem;}
+.wageNote b{color:#a8341f;}
+.sGrid{display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:.45rem;}
+.sCard{
+  display:flex; align-items:center; gap:.45rem; background:#fff3da; border:.12rem solid #d9b06a; border-radius:.85rem; padding:.4rem .45rem;
+  min-width:0;
+}
+.sCard.hired{background:#eff8e6; border-color:#8fbf7a;}
+.sAva{
+  width:2.5rem; height:2.5rem; border-radius:.8rem; flex:none; font-size:1.35rem;
+  display:flex; align-items:center; justify-content:center;
+  background:radial-gradient(circle at 35% 30%, #fff3d0, var(--c,#f2b63c)); border:.12rem solid rgba(90,55,20,.4);
+}
+.sInfo{flex:1; min-width:0;}
+.sName{font-size:.8rem; font-weight:900; color:#3d2712; display:flex; align-items:center; gap:.25rem; white-space:nowrap;}
+.sName .lv{font-size:.6rem; background:#3d2712; color:#ffe9b8; border-radius:.45rem; padding:.05rem .3rem;}
+.sDesc{font-size:.6rem; font-weight:800; color:#7a5a30; line-height:1.25; margin-top:.05rem;}
+.sMeta{font-size:.62rem; font-weight:900; color:#b45309; margin-top:.12rem; white-space:nowrap;}
+.sAct{flex:none;}
+.buyBtn{
+  min-width:3.6rem; min-height:2.15rem; padding:.14rem .4rem; border-radius:.65rem;
+  background:linear-gradient(#ffe08a,#f2b63c); border:.12rem solid #a8671b; box-shadow:0 .12rem 0 rgba(100,60,15,.45);
+  font-size:.66rem; font-weight:900; color:#3d2712; display:flex; flex-direction:column; align-items:center; justify-content:center; line-height:1.15;
+}
+.buyBtn em{font-style:normal; font-size:.72rem;}
+.buyBtn:active{transform:translateY(.1rem); box-shadow:none;}
+.buyBtn.no{filter:grayscale(.8); opacity:.6;}
+.maxed{font-size:.66rem; font-weight:900; color:#4a8d3f; white-space:nowrap;}
+.uList{display:flex; flex-direction:column; gap:.4rem;}
+.uRow{display:flex; align-items:center; gap:.5rem; background:#fff3da; border:.12rem solid #d9b06a; border-radius:.85rem; padding:.35rem .5rem;}
+.uRow.done{background:#eff8e6; border-color:#8fbf7a;}
+.uIco{width:2.2rem; height:2.2rem; border-radius:.7rem; background:#fdecc9; display:flex; align-items:center; justify-content:center; font-size:1.15rem; flex:none;}
+.uInfo{flex:1; min-width:0;}
+.uName{font-size:.8rem; font-weight:900; color:#3d2712; white-space:nowrap;}
+.uName span{font-size:.66rem; color:#b45309; margin-left:.3rem;}
+.uDesc{font-size:.62rem; font-weight:800; color:#7a5a30; margin-top:.05rem;}
+
+/* settle */
+.settleCard{width:min(24rem, 92vw); max-height:96vh;}
+.sHead{padding:.55rem .8rem .3rem; font-size:.98rem; font-weight:900; color:#3d2712; text-align:center; flex:none;}
+.sBody{overflow-y:auto; padding:0 .9rem .3rem; min-height:0; flex:1;}
+.sRow{display:flex; justify-content:space-between; align-items:center; font-size:.72rem; font-weight:800; color:#6b4a22; padding:.2rem 0;}
+.sRow b{font-weight:900; color:#3d2712;}
+.sRow.minus b{color:#a8341f;}
+.sRow.total{font-size:.95rem; padding-top:.3rem;}
+.sRow.total b{color:#1f7a33; font-size:1.1rem;}
+.sRow.cash b{color:#b45309;}
+.sSep{border-top:.1rem dashed #c9a55e; margin:.3rem 0;}
+.sWageList{font-size:.64rem; font-weight:800; color:#8a5a2c; line-height:1.5; padding:0 0 .1rem;}
+.sShort{font-size:.66rem; font-weight:900; color:#a8341f; padding:.15rem 0;}
+.sBtns{display:flex; gap:.5rem; padding:.55rem .8rem calc(.6rem + env(safe-area-inset-bottom)); flex:none;}
+.mBtn{
+  flex:1; min-height:2.6rem; border-radius:.85rem; font-size:.86rem; font-weight:900; color:#3d2712;
+  background:#fff3da; border:.14rem solid var(--line); box-shadow:0 .14rem 0 rgba(90,55,20,.35);
+}
+.mBtn.gold{flex:1.5; background:linear-gradient(#ffe08a,#f2b63c); border-color:#a8671b;}
+.mBtn:active{transform:translateY(.12rem); box-shadow:none;}
+
+/* memo */
+#memoWrap{
+  position:fixed; inset:0; z-index:55; background:rgba(25,18,10,.55);
+  display:flex; align-items:center; justify-content:center;
+  padding:calc(.4rem + env(safe-area-inset-top)) calc(.5rem + env(safe-area-inset-right)) calc(.4rem + env(safe-area-inset-bottom)) calc(.5rem + env(safe-area-inset-left));
+}
+#memoSheet{
+  width:min(32rem, 96vw); max-height:96vh; background:linear-gradient(#fdf5e3,#f3e5c7);
+  border:.16rem solid var(--line2); border-radius:1.15rem; display:flex; flex-direction:column; overflow:hidden;
+  box-shadow:0 .5rem 1.6rem rgba(0,0,0,.45);
+}
+#memoHead{display:flex; align-items:center; gap:.45rem; padding:.5rem .7rem .3rem; flex:none;}
+#memoHead .t{flex:1; font-size:.98rem; font-weight:900; color:#3d2a15;}
+#memoCount{font-size:.66rem; font-weight:900; color:#ffe8b0; background:#3d2a15; border-radius:.5rem; padding:.12rem .5rem; white-space:nowrap;}
+#memoHeadClose{width:2.1rem; height:2.1rem; border-radius:.65rem; background:#3d2a15; color:#ffe8b0; font-size:.95rem; font-weight:900; flex:none;}
+#memoBody{flex:1; min-height:0; overflow-y:auto; -webkit-overflow-scrolling:touch; overscroll-behavior:contain; touch-action:pan-y; padding:0 .7rem .45rem;}
+#memoCtx{display:flex; flex-wrap:wrap; gap:.25rem; margin-bottom:.35rem;}
+#memoCtx span{font-size:.6rem; font-weight:900; padding:.14rem .4rem; border-radius:.5rem; background:#efe1c4; color:#5a4024; white-space:nowrap;}
+#memoCtx .ctxMain{background:#3d2a15; color:#ffe8b0;}
+#memoCats{display:flex; flex-wrap:wrap; gap:.25rem; margin-bottom:.35rem;}
+.catChip{min-height:1.85rem; padding:0 .5rem; border-radius:.65rem; border:.1rem solid #c9a55e; background:#fffaf0; font-size:.66rem; font-weight:900; color:#6b4a22;}
+.catChip.on{background:linear-gradient(#ffe08a,#f2b63c); border-color:#a8671b; color:#3d2712;}
+#memoText{
+  display:block; width:100%; min-height:3.9rem; resize:none; border:.12rem solid #c9ad7d; border-radius:.7rem;
+  background:#fffaf0; padding:.4rem .55rem; font-family:inherit; font-size:.8rem; line-height:1.45; color:#3d2a15; outline:none;
+  -webkit-user-select:text; user-select:text; touch-action:auto;
+}
+#memoText:focus{border-color:#a8671b; box-shadow:0 0 0 .12rem rgba(242,182,60,.35);}
+#memoText::placeholder{color:#a28a68;}
+#memoText.shake{animation:shake .3s;}
+.memoSaveRow{display:flex; gap:.3rem; margin-top:.3rem;}
+#memoSave{flex:1; min-height:2.35rem; border-radius:.7rem; border:.12rem solid #a8671b; background:linear-gradient(#ffe08a,#f2b63c); box-shadow:0 .12rem 0 rgba(80,55,25,.4); font-weight:900; font-size:.8rem; color:#3d2a15;}
+#memoSave:active{transform:translateY(.1rem); box-shadow:none;}
+.memoHint{min-height:.95rem; margin:.2rem .1rem 0; font-size:.64rem; font-weight:900; color:#b3402b;}
+.memoListTitle{margin:.2rem .1rem 0; font-size:.64rem; font-weight:900; color:#6b4e2a;}
+.memoItem{background:#fffaf0; border:.1rem solid #d9c39a; border-radius:.7rem; padding:.4rem .5rem; margin-top:.35rem;}
+.memoHd{display:flex; align-items:center; gap:.3rem;}
+.memoCat{font-size:.6rem; font-weight:900; color:#4a2c05; background:linear-gradient(#ffe08a,#f2b63c); border:.06rem solid #c98f2b; border-radius:.45rem; padding:.1rem .35rem; white-space:nowrap;}
+.memoTs{flex:1; min-width:0; font-size:.6rem; font-weight:900; color:#8a6a45; white-space:nowrap;}
+.memoDel{min-height:1.75rem; min-width:2.5rem; padding:0 .45rem; border-radius:.45rem; border:.1rem solid #c0604d; background:#fbe4de; color:#8a2c1c; font-size:.62rem; font-weight:900; flex:none;}
+.memoMeta{font-size:.6rem; font-weight:800; color:#7a5c38; margin-top:.22rem; line-height:1.4; word-break:break-word;}
+.memoText{font-size:.74rem; color:#3d2a15; margin-top:.15rem; line-height:1.45; white-space:pre-wrap; word-break:break-word; -webkit-user-select:text; user-select:text;}
+.memoEmpty{text-align:center; font-size:.68rem; font-weight:800; color:#8a6a45; padding:.8rem .3rem; line-height:1.5; white-space:pre-line;}
+#memoCopyBox{display:block; width:100%; margin-top:.45rem; min-height:6rem; border:.12rem solid #a8671b; border-radius:.7rem; background:#fffaf0; padding:.45rem .55rem; font-family:inherit; font-size:.68rem; line-height:1.4; color:#3d2a15; -webkit-user-select:text; user-select:text; touch-action:auto;}
+#memoConfirm{display:flex; align-items:center; gap:.35rem; padding:.35rem .7rem; background:#fde9e3; border-top:.1rem solid #e3b3a6; font-size:.68rem; font-weight:900; color:#8a2c1c; flex:none;}
+#memoConfirm span{flex:1;}
+#memoConfirm button{min-height:1.95rem; padding:0 .6rem; border-radius:.5rem; border:.1rem solid var(--line); background:#fff3da; font-size:.66rem; font-weight:900; color:#3d2a15;}
+#memoConfirm button.danger{background:#d9534f; border-color:#9c332f; color:#fff;}
+#memoFoot{display:flex; gap:.35rem; padding:.45rem .7rem calc(.5rem + env(safe-area-inset-bottom)); border-top:.1rem solid #d9c39a; background:#fbf1da; flex:none;}
+#memoFoot button{flex:1; min-height:2.35rem; border-radius:.7rem; border:.12rem solid var(--line2); background:#fff3da; box-shadow:0 .12rem 0 rgba(80,55,25,.3); font-weight:900; font-size:.7rem; color:#3d2a15;}
+#memoFoot button.gold{background:linear-gradient(#ffe08a,#f2b63c); border-color:#a8671b; flex:1.35;}
+#memoFoot button.danger{border-color:#c0604d; background:#fbe4de; color:#8a2c1c;}
+#memoFoot button:active{transform:translateY(.1rem); box-shadow:none;}
+#memoFoot button:disabled{opacity:.45; filter:grayscale(.4);}
+
+/* rotate overlay */
+#rotateOverlay{
+  position:fixed; inset:0; z-index:80; display:none; align-items:center; justify-content:center; text-align:center;
+  background:linear-gradient(#fff4dd,#f2d9a8); color:#5a3a1a;
+}
+body.portrait #rotateOverlay{display:flex;}
+.rotCard{display:flex; flex-direction:column; align-items:center; gap:.5rem; padding:1.5rem; font-size:2.4rem;}
+.rotCard b{font-size:1.35rem;}
+.rotCard span{font-size:.82rem; font-weight:800; color:#8a5a2c;}
+
+/* keyframes */
+@keyframes floatUp{
+  0%{opacity:0; margin-top:.4rem; transform:translate(-50%,-50%) scale(.8);}
+  15%{opacity:1; transform:translate(-50%,-50%) scale(1.08);}
+  100%{opacity:0; margin-top:-2.6rem; transform:translate(-50%,-50%) scale(1);}
+}
+@keyframes shake{0%,100%{transform:translateX(0);}25%{transform:translateX(-.28rem);}50%{transform:translateX(.28rem);}75%{transform:translateX(-.18rem);}}
+@keyframes readyPulse{from{box-shadow:0 .16rem 0 rgba(80,50,15,.5), 0 0 .1rem rgba(120,240,130,.5);}to{box-shadow:0 .16rem 0 rgba(80,50,15,.5), 0 0 .7rem rgba(120,240,130,.95);}}
+@keyframes nextPulse{from{box-shadow:0 0 0 .08rem #e08a1c;}to{box-shadow:0 0 0 .16rem #ffb43c;}}
+@keyframes blink{from{opacity:1;}to{opacity:.35;}}
+</style>
+</head>
+<body>
+<canvas id="scene"></canvas>
+
+<div id="hud">
+  <div id="topbar">
+    <div class="pill" id="pillDay"><span style="font-size:.86rem">🕥</span><span id="dayTxt">DAY 1 · 10:00</span><i id="dayFill"></i></div>
+    <div class="topC"><div class="pill cash" id="pillCash"><span class="won">₩</span><span id="cashTxt">₩0</span></div></div>
+    <div class="topR">
+      <div class="pill combo" id="pillCombo"><span>⭐</span><span id="comboTxt">COMBO x0</span></div>
+      <button class="tb" id="btnShop" aria-label="알바 상점">🛠<span class="txt">상점</span></button>
+      <button class="tb" id="btnMemo" aria-label="불편 버그 메모">📝<span id="memoBadge" class="hidden">0</span></button>
+      <button class="tb" id="btnSound" aria-label="소리 켜기 끄기">🔊</button>
+      <button class="tb" id="btnPause" aria-label="일시정지">⏸</button>
+      <button class="tb" id="btnEnd" aria-label="오늘 마감">🌙</button>
+    </div>
+  </div>
+
+  <div id="anchors">
+    <button class="gslot ringbtn empty" data-i="0"><i class="ring"></i><i class="ringcore"></i><span class="rlbl">굽기</span></button>
+    <button class="gslot ringbtn empty" data-i="1"><i class="ring"></i><i class="ringcore"></i><span class="rlbl">굽기</span></button>
+    <button class="gslot ringbtn empty" data-i="2"><i class="ring"></i><i class="ringcore"></i><span class="rlbl">굽기</span></button>
+    <button class="gslot ringbtn empty" data-i="3"><i class="ring"></i><i class="ringcore"></i><span class="rlbl">굽기</span></button>
+
+    <button class="fbask ringbtn empty" data-i="0"><i class="ring"></i><i class="ringcore"></i><span class="rlbl">튀기기</span></button>
+    <button class="fbask ringbtn empty" data-i="1"><i class="ring"></i><i class="ringcore"></i><span class="rlbl">튀기기</span></button>
+
+    <button class="bin" data-ing="bun"><span class="bEmo">🍞</span><span class="bLbl">번</span></button>
+    <button class="bin" data-ing="cheese"><span class="bEmo">🧀</span><span class="bLbl">치즈</span></button>
+    <button class="bin" data-ing="lettuce"><span class="bEmo">🥬</span><span class="bLbl">양상추</span></button>
+    <button class="bin" data-ing="bacon"><span class="bEmo">🥓</span><span class="bLbl">베이컨</span></button>
+    <button class="bin" data-ing="pickle"><span class="bEmo">🥒</span><span class="bLbl">피클</span></button>
+    <button class="bin" data-ing="tomato"><span class="bEmo">🍅</span><span class="bLbl">토마토</span></button>
+    <button class="bin" data-ing="sauce"><span class="bEmo">🥫</span><span class="bLbl">소스</span></button>
+    <button class="bin platebtn" data-ing="patty"><span class="bEmo">🥩</span><span class="bLbl">패티</span><span id="plateCnt" class="pcnt">0</span></button>
+
+    <button id="btnCola" class="bigact hidden"><span class="bEmo">🥤</span><span class="bLbl">콜라</span><i class="prog"></i></button>
+    <button id="btnServe" class="serveBtn empty"><span>🛎️</span>서빙</button>
+  </div>
+
+  <div id="bubbles">
+    <div class="bubble fbub" id="bub0"></div>
+  </div>
+
+  <div id="chips">
+    <div class="chip hidden" id="chipGrill">🔥 <span>그릴 알바</span></div>
+    <div class="chip hidden" id="chipFry">🍟 <span>튀김 알바</span></div>
+    <div class="chip hidden" id="chipAssemble">🍔 <span>조립 알바</span></div>
+    <div class="chip hidden" id="chipCounter">🧾 <span>카운터 알바</span></div>
+  </div>
+  <div id="floats"></div>
+
+  <div id="recipeStrip" class="hidden">
+    <span id="rsWho">🙋 주문</span>
+    <span id="rsChips"></span>
+    <span id="rsNext"></span>
+    <button id="btnUndo" class="rsBtn hidden" aria-label="마지막 재료 빼기">↩</button>
+    <button id="btnBoardClear" class="rsBtn hidden" aria-label="보드 비우기">🗑</button>
+  </div>
+
+  <button id="btnTrayTrash" class="hidden">🧹 트레이 비우기</button>
+
+  <div id="tabs">
+    <button class="tab" data-f="grill"><span class="tIco">🔥</span><span>그릴</span></button>
+    <button class="tab" data-f="assemble"><span class="tIco">🍔</span><span>조립</span></button>
+    <button class="tab" data-f="fry"><span class="tIco">🍟</span><span>튀김</span></button>
+    <button class="tab" data-f="serve"><span class="tIco">🛎️</span><span>서빙</span></button>
+  </div>
+
+  <div id="toast"></div>
+</div>
+
+<!-- 제목 -->
+<div id="titleScreen" class="modal">
+  <div class="titleCard">
+    <div class="tTop">🍔 1인칭 수제버거 가게</div>
+    <h1>수제버거 사장님</h1>
+    <div class="tHow">
+      <div class="th"><b>1</b><span>🔥</span><em>패티 굽고 뒤집기</em></div>
+      <div class="th"><b>2</b><span>🍔</span><em>레시피대로 쌓기</em></div>
+      <div class="th"><b>3</b><span>🍟</span><em>감튀 튀기기</em></div>
+      <div class="th"><b>4</b><span>🍽</span><em>트레이 서빙!</em></div>
+    </div>
+    <div class="tSub">손님 주문을 맞춰 만들면 돈을 벌고,<br>알바를 고용하면 가게가 알아서 돌아가요!</div>
+    <button id="btnStart">▶ 영업 시작</button>
+    <div id="startMeta">DAY 1 · 첫 출근</div>
+    <div class="madeby">MADE BY 강석</div>
+    <button id="btnReset" class="hidden">처음부터 다시 하기</button>
+  </div>
+</div>
+
+<!-- 일시정지 -->
+<div id="pauseOverlay" class="modal hidden">
+  <div class="pauseCard">⏸ 일시정지<small>계속하려면 아무 곳이나 탭하세요</small></div>
+</div>
+
+<!-- 알바 · 상점 -->
+<div id="shopModal" class="modal hidden">
+  <div class="card shopCard">
+    <div class="mHead">
+      <div class="mTitle">🛠 알바 · 상점</div>
+      <div class="mCash">보유 <b id="shopCash">₩0</b></div>
+      <button id="shopClose" class="xBtn" aria-label="닫기">✕</button>
+    </div>
+    <div class="mTabs">
+      <button id="shopTabStaff" class="mTab on">🧑‍🍳 알바 고용</button>
+      <button id="shopTabGear" class="mTab">🔥 장비 · 메뉴</button>
+    </div>
+    <div id="shopBody" class="mBody"></div>
+  </div>
+</div>
+
+<!-- 정산 -->
+<div id="settleModal" class="modal hidden">
+  <div class="card settleCard">
+    <div class="sHead">🧾 DAY <span id="stDay">1</span> 하루 마감 정산서</div>
+    <div class="sBody">
+      <div class="sRow"><span>영업 시간</span><b>10:00 – 18:00</b></div>
+      <div class="sRow"><span>서빙한 손님</span><b id="stServed">0명</b></div>
+      <div class="sRow"><span>놓친 주문</span><b id="stMissed">0명</b></div>
+      <div class="sSep"></div>
+      <div class="sRow"><span>💰 매출</span><b id="stRev">₩0</b></div>
+      <div class="sRow"><span>✨ 팁 · 콤보</span><b id="stTip">+₩0</b></div>
+      <div class="sRow minus"><span>🧑‍🍳 알바 일당</span><b id="stWage">-₩0</b></div>
+      <div id="stWageList" class="sWageList"></div>
+      <div class="sSep"></div>
+      <div class="sRow total"><span>순이익</span><b id="stNet">₩0</b></div>
+      <div class="sRow cash"><span>현재 자금</span><b id="stCash">₩0</b></div>
+      <div id="stShort" class="sShort hidden">앗… 일당이 모자라 일부만 지급했어요.</div>
+    </div>
+    <div class="sBtns">
+      <button id="settleShop" class="mBtn">🛠 알바·상점</button>
+      <button id="settleNext" class="mBtn gold">🌙 다음 날 영업 →</button>
+    </div>
+  </div>
+</div>
+
+<!-- 불편·버그 메모 -->
+<div id="memoWrap" class="hidden">
+  <div id="memoSheet" role="dialog" aria-label="불편·버그 메모">
+    <div id="memoHead">
+      <div class="t">📝 불편·버그 메모</div>
+      <div id="memoCount" class="cnt">0건</div>
+      <button id="memoHeadClose" aria-label="닫기">✕</button>
+    </div>
+    <div id="memoBody">
+      <div id="memoCtx"></div>
+      <div id="memoCats"></div>
+      <textarea id="memoText" rows="3" maxlength="1000" placeholder="불편한 점이나 아이디어를 적어 주세요 (지금 화면·상태가 자동으로 같이 저장돼요)" enterkeyhint="done" autocapitalize="off" autocomplete="off"></textarea>
+      <div class="memoSaveRow"><button id="memoSave">💾 저장</button></div>
+      <div id="memoHint" class="memoHint"></div>
+      <div class="memoListTitle">저장한 메모</div>
+      <div id="memoList"></div>
+      <textarea id="memoCopyBox" class="hidden" readonly rows="6" aria-label="복사용 메모 텍스트"></textarea>
+    </div>
+    <div id="memoConfirm" class="hidden">
+      <span>정말 비울까요?</span>
+      <button id="memoClearYes" class="danger">확인</button>
+      <button id="memoClearNo">취소</button>
+    </div>
+    <div id="memoFoot">
+      <button id="memoCopy" class="gold">📋 전체 복사</button>
+      <button id="memoClear" class="danger">비우기</button>
+      <button id="memoClose">닫기</button>
+    </div>
+  </div>
+</div>
+
+<!-- 세로 화면 안내 -->
+<div id="rotateOverlay">
+  <div class="rotCard">
+    <div>📱↻</div>
+    <b>가로로 돌려 주세요</b>
+    <span>수제버거 사장님은 가로 화면에 딱 맞아요!</span>
+    <div class="madeby">MADE BY 강석</div>
+  </div>
+</div>
+
+<script src="three.min.js"></script>
+<script src="burger-boss.js"></script>
+</body>
+</html>

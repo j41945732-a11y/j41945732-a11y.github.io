@@ -1,0 +1,2408 @@
+/* ============================================================
+   🍔 수제버거 사장님 — 1인칭 3D 수제버거 · 감튀 가게
+   Three.js r149 (local three.min.js) + DOM HUD overlays
+   MADE BY 강석
+   ============================================================ */
+(function () {
+  'use strict';
+
+  /* ---------------- utils ---------------- */
+  const $ = id => document.getElementById(id);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const fmtW = n => '₩' + Math.round(n).toLocaleString('ko-KR');
+  const fmtSigned = n => (n < 0 ? '-' : '+') + fmtW(Math.abs(n));
+
+  /* ---------------- config & data ---------------- */
+  const CFG = {
+    dayLen: 80,
+    dayStartH: 10, dayHours: 8,
+    cookSide: 3.1, grillSpeedMul: [1, 0.85, 0.72],
+    flipMin: 0.2, flipWin: [0.62, 0.90],
+    plateMin: 0.45, plateWin: [0.62, 0.90],
+    burnAt: 1.18,
+    fryTime: 2.5, frySpeedMul: [1, 0.85, 0.72],
+    fryMin: 0.45, fryWin: [0.62, 0.92], fryBurnAt: 1.22,
+    colaTime: 1.4,
+    maxQueue: 3, maxPlate: 4,
+    serveDelay: 0.5,
+    maxStaffLv: 5,
+  };
+
+  const INGS = {
+    bun: { name: '참깨번', emoji: '🍞' },
+    patty: { name: '패티', emoji: '🥩' },
+    cheese: { name: '치즈', emoji: '🧀' },
+    lettuce: { name: '양상추', emoji: '🥬' },
+    bacon: { name: '베이컨', emoji: '🥓' },
+    pickle: { name: '피클', emoji: '🥒' },
+    tomato: { name: '토마토', emoji: '🍅' },
+    sauce: { name: '소스', emoji: '🥫' },
+  };
+
+  const MENUS = {
+    classic: { name: '클래식 버거', price: 5500, emoji: '🍔', recipe: ['bun', 'patty', 'cheese', 'lettuce', 'tomato', 'sauce', 'bun'], unlock: null },
+    bacon: { name: '베이컨 버거', price: 7800, emoji: '🥓', recipe: ['bun', 'patty', 'cheese', 'bacon', 'lettuce', 'tomato', 'sauce', 'bun'], unlock: 'menuBacon' },
+    double: { name: '더블 패티 버거', price: 10500, emoji: '🍔', recipe: ['bun', 'patty', 'cheese', 'patty', 'cheese', 'pickle', 'lettuce', 'sauce', 'bun'], unlock: 'menuDouble' },
+  };
+  const FRIES = { name: '감튀', price: 2500, emoji: '🍟' };
+  const COLA = { name: '콜라', price: 1800, emoji: '🥤' };
+
+  const STAFF_ORDER = ['grill', 'fry', 'assemble', 'counter'];
+  const STAFF = {
+    grill: { name: '그릴 알바', role: '패티 굽기', emoji: '🔥', color: '#e0673a', hire: 12000, wage: 4000, upBase: 7000, desc: '패티를 알아서 굽고 뒤집어 접시에 올려요 (안 태워요!)' },
+    fry: { name: '튀김 알바', role: '감튀 튀기기', emoji: '🍟', color: '#d99a16', hire: 12000, wage: 4000, upBase: 6000, desc: '감튀를 알아서 튀겨 트레이에 담아요' },
+    assemble: { name: '조립 알바', role: '버거 조립', emoji: '🍔', color: '#4a9d4f', hire: 24000, wage: 8000, upBase: 12000, desc: '주문 레시피 그대로 버거를 척척 쌓아요' },
+    counter: { name: '카운터 알바', role: '서빙·계산', emoji: '🧾', color: '#3d7fd1', hire: 20000, wage: 6500, upBase: 10000, desc: '완성된 트레이를 손님께 서빙하고 콜라도 따라요' },
+  };
+  const wageOf = (role, lv) => Math.round(STAFF[role].wage * (1 + 0.25 * (lv - 1)));
+  const upCostOf = (role, lv) => Math.round(STAFF[role].upBase * Math.pow(lv, 1.25));
+  const UPS = {
+    grillSpeed: { name: '그릴 화력', emoji: '🔥', max: 2, costs: [15000, 32000], val: lv => lv === 0 ? '굽는 속도 기본' : (lv === 1 ? '굽는 속도 +15%' : '굽는 속도 +28%') },
+    grillSlots: { name: '그릴 칸 확장', emoji: '🍳', max: 1, costs: [30000], val: lv => lv === 0 ? '그릴 칸 2개' : '그릴 칸 4개' },
+    frySpeed: { name: '튀김 화력', emoji: '♨️', max: 2, costs: [12000, 28000], val: lv => lv === 0 ? '튀기는 속도 기본' : (lv === 1 ? '튀기는 속도 +15%' : '튀기는 속도 +28%') },
+    frySlots: { name: '튀김 바구니 확장', emoji: '🧺', max: 1, costs: [24000], val: lv => lv === 0 ? '바구니 1개' : '바구니 2개' },
+    menuBacon: { name: '메뉴 · 베이컨 버거', emoji: '🥓', max: 1, costs: [18000], val: lv => lv === 0 ? '잠김' : '판매 중 · ₩7,800' },
+    menuDouble: { name: '메뉴 · 더블 패티 버거', emoji: '🍔', max: 1, costs: [40000], val: lv => lv === 0 ? '잠김' : '판매 중 · ₩10,500' },
+    menuCola: { name: '메뉴 · 콜라 판매', emoji: '🥤', max: 1, costs: [22000], val: lv => lv === 0 ? '잠김' : '판매 중 · ₩1,800' },
+  };
+  const UP_KEYS = Object.keys(UPS);
+
+  /* ---------------- layout constants (world units) ---------------- */
+  const K = {
+    counterTopY: 0.90,
+    grillX: [-1.49, -1.265, -1.04, -0.815], grillZ: 0.12,
+    plateX: -0.70, plateZ: 0.58,
+    boardX: -0.20, boardZ: 0.25, boardTop: 0.952,
+    fryX: [0.92, 1.26], fryZ: 0.31,
+    colaX: 1.42, colaZ: -0.90,
+    trayX: 0.72, trayZ: -0.95,
+    trayBurger: [0.60, -0.95], trayFries: [0.86, -1.02], trayCola: [0.86, -0.88],
+    custPos: [[-0.28, -1.38], [0.46, -1.66], [1.00, -1.82]],
+    staffPos: { grill: [-1.62, -0.60], assemble: [-0.90, -0.62], fry: [1.48, -0.60], counter: [1.94, -0.64] },
+    bins: [
+      { ing: 'bun', x: -0.60, z: -0.11, label: '번', emoji: '🍞' },
+      { ing: 'cheese', x: -0.30, z: -0.11, label: '치즈', emoji: '🧀' },
+      { ing: 'lettuce', x: 0.00, z: -0.11, label: '양상추', emoji: '🥬' },
+      { ing: 'bacon', x: 0.30, z: -0.11, label: '베이컨', emoji: '🥓', lock: 'menuBacon' },
+      { ing: 'pickle', x: 0.60, z: 0.10, label: '피클', emoji: '🥒' },
+      { ing: 'tomato', x: 0.60, z: 0.52, label: '토마토', emoji: '🍅' },
+      { ing: 'sauce', x: 0.24, z: 0.56, label: '소스', emoji: '🥫' },
+    ],
+  };
+
+  /* ---------------- save ---------------- */
+  const SAVE_KEY = 'burger_boss_save_v1';
+  function defaultSave() {
+    return {
+      v: 1, day: 1, cash: 0, bestCombo: 0, bestDayRev: 0, totalServed: 0,
+      up: { grillSpeed: 0, grillSlots: 0, frySpeed: 0, frySlots: 0, menuBacon: 0, menuDouble: 0, menuCola: 0 },
+      staff: { grill: { hired: false, lv: 1 }, fry: { hired: false, lv: 1 }, assemble: { hired: false, lv: 1 }, counter: { hired: false, lv: 1 } },
+      muted: false,
+    };
+  }
+
+  /* ---------------- runtime state ---------------- */
+  const G = Object.assign(defaultSave(), {
+    started: false, running: false, paused: false,
+    shopOpen: false, settleOpen: false, memoOpen: false, shopFromSettle: false,
+    dayClock: 0, combo: 0, orderSeq: 0,
+    queue: [], tray: { burger: null, fries: 0, cola: 0, fryPerfect: false },
+    board: { stack: [] }, plate: [],
+    grill: { slots: [0, 1, 2, 3].map(() => ({ patty: null })) },
+    fry: { baskets: [0, 1].map(() => ({ st: 'empty', p: 0, by: 'player', perf: false })) },
+    cola: { pouring: false, p: 0, by: 'player', time: 1 },
+    statsDay: { served: 0, missed: 0, rev: 0, tip: 0 },
+    staffT: { assemble: 0, serve: 0 },
+    spawnT: 1.2,
+    settle: null,
+  });
+  let hasSave = false;
+
+  function save() {
+    try {
+      const d = {
+        v: 1, day: G.day, cash: Math.round(G.cash), bestCombo: G.bestCombo, bestDayRev: G.bestDayRev,
+        totalServed: G.totalServed, up: G.up, staff: G.staff, muted: G.muted,
+      };
+      localStorage.setItem(SAVE_KEY, JSON.stringify(d));
+    } catch (e) { }
+  }
+  function loadSave() {
+    try {
+      const raw = localStorage.getItem(SAVE_KEY);
+      if (!raw) return null;
+      const d = JSON.parse(raw);
+      if (!d || d.v !== 1) return null;
+      return d;
+    } catch (e) { return null; }
+  }
+  function applyLoadedSave() {
+    const sv = loadSave();
+    if (!sv) return;
+    const base = defaultSave();
+    G.day = Math.max(1, sv.day | 0 || 1);
+    G.cash = Math.max(0, +sv.cash || 0);
+    G.bestCombo = +sv.bestCombo || 0;
+    G.bestDayRev = +sv.bestDayRev || 0;
+    G.totalServed = +sv.totalServed || 0;
+    G.up = Object.assign(base.up, sv.up || {});
+    G.staff = base.staff;
+    if (sv.staff) for (const r of STAFF_ORDER) {
+      if (sv.staff[r]) { G.staff[r].hired = !!sv.staff[r].hired; G.staff[r].lv = clamp(sv.staff[r].lv | 0 || 1, 1, CFG.maxStaffLv); }
+    }
+    G.muted = !!sv.muted;
+    hasSave = G.totalServed > 0 || G.day > 1 || G.cash > 0 || Object.values(G.up).some(v => v > 0) || STAFF_ORDER.some(r => G.staff[r].hired);
+  }
+
+  /* ---------------- DOM refs ---------------- */
+  const EL = {};
+  ['dayTxt', 'cashTxt', 'comboTxt', 'pillCombo', 'pillDay', 'dayFill', 'btnShop', 'btnMemo', 'btnSound', 'btnPause', 'btnEnd', 'memoBadge',
+    'anchors', 'bub0', 'chipGrill', 'chipFry', 'chipAssemble', 'chipCounter', 'floats', 'recipeStrip', 'rsWho', 'rsChips', 'rsNext',
+    'btnTrayTrash', 'tabs', 'toast', 'titleScreen', 'btnStart', 'startMeta', 'btnReset', 'pauseOverlay',
+    'shopModal', 'shopCash', 'shopClose', 'shopTabStaff', 'shopTabGear', 'shopBody',
+    'settleModal', 'stDay', 'stServed', 'stMissed', 'stRev', 'stTip', 'stWage', 'stWageList', 'stNet', 'stCash', 'stShort', 'settleShop', 'settleNext',
+    'memoWrap', 'memoCount', 'memoHeadClose', 'memoBody', 'memoCtx', 'memoCats', 'memoText', 'memoSave', 'memoHint', 'memoList', 'memoCopyBox',
+    'memoConfirm', 'memoClearYes', 'memoClearNo', 'memoCopy', 'memoClear', 'memoClose', 'btnCola', 'btnServe', 'btnUndo', 'btnBoardClear', 'plateCnt'
+  ].forEach(id => { EL[id] = $(id); });
+
+  /* ============================================================
+     AUDIO (WebAudio synth — zero files)
+     ============================================================ */
+  let AC = null, master = null, noiseBuf = null;
+  let bgmStep = 0, bgmT = 1.2;
+  const BGM_CHORDS = [[261.63, 329.63, 392.0], [220.0, 261.63, 329.63], [174.61, 220.0, 261.63], [196.0, 246.94, 293.66]];
+  const BGM_PATTERN = [0, 1, 2, 1, 0, 2, 1, 2];
+
+  function initAudio() {
+    if (AC) { if (AC.state === 'suspended') { try { AC.resume(); } catch (e) { } } return; }
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      AC = new Ctx();
+      master = AC.createGain();
+      master.gain.value = G.muted ? 0 : 0.5;
+      master.connect(AC.destination);
+      const len = Math.floor(AC.sampleRate * 0.6);
+      noiseBuf = AC.createBuffer(1, len, AC.sampleRate);
+      const d = noiseBuf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      if (AC.state === 'suspended') AC.resume();
+    } catch (e) { AC = null; }
+  }
+  function applyMute() {
+    if (master) master.gain.value = G.muted ? 0 : 0.5;
+    EL.btnSound.textContent = G.muted ? '🔇' : '🔊';
+  }
+  function tone(freq, dur, type, vol, delay, slideTo) {
+    if (!AC || G.muted) return;
+    try {
+      const t0 = AC.currentTime + (delay || 0);
+      const o = AC.createOscillator(), g = AC.createGain();
+      o.type = type || 'sine';
+      o.frequency.setValueAtTime(freq, t0);
+      if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t0 + dur);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol || 0.16), t0 + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      o.connect(g); g.connect(master);
+      o.start(t0); o.stop(t0 + dur + 0.03);
+    } catch (e) { }
+  }
+  function noiseSfx(dur, vol, delay, freq) {
+    if (!AC || G.muted || !noiseBuf) return;
+    try {
+      const t0 = AC.currentTime + (delay || 0);
+      const s = AC.createBufferSource(); s.buffer = noiseBuf; s.loop = true;
+      const f = AC.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = freq || 1800; f.Q.value = 0.8;
+      const g = AC.createGain();
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(vol || 0.1, t0 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      s.connect(f); f.connect(g); g.connect(master);
+      s.start(t0); s.stop(t0 + dur + 0.05);
+    } catch (e) { }
+  }
+  function sfx(name) {
+    switch (name) {
+      case 'click': tone(620, 0.05, 'square', 0.05); break;
+      case 'stack': tone(300, 0.07, 'sine', 0.16, 0, 420); break;
+      case 'flip': noiseSfx(0.14, 0.13, 0, 2400); tone(520, 0.07, 'sine', 0.11, 0.02, 700); break;
+      case 'perfect': tone(880, 0.1, 'triangle', 0.15); tone(1320, 0.14, 'triangle', 0.13, 0.07); break;
+      case 'plate': tone(500, 0.08, 'sine', 0.12, 0, 660); break;
+      case 'frystart': noiseSfx(0.3, 0.09, 0, 2800); break;
+      case 'frylift': tone(660, 0.09, 'triangle', 0.12); tone(990, 0.1, 'triangle', 0.1, 0.06); break;
+      case 'fizz': tone(300, 0.05, 'sine', 0.08, 0, 500); tone(340, 0.05, 'sine', 0.08, 0.07, 560); tone(420, 0.06, 'sine', 0.08, 0.14, 620); break;
+      case 'cash': tone(1318, 0.09, 'triangle', 0.15); tone(1568, 0.12, 'triangle', 0.13, 0.08); tone(2093, 0.16, 'triangle', 0.09, 0.16); break;
+      case 'bell': tone(784, 0.14, 'sine', 0.07); tone(1046, 0.18, 'sine', 0.06, 0.12); break;
+      case 'bad': tone(190, 0.13, 'square', 0.06, 0, 150); break;
+      case 'burn': noiseSfx(0.2, 0.13, 0, 900); tone(140, 0.2, 'sawtooth', 0.05); break;
+      case 'trash': noiseSfx(0.12, 0.07, 0, 700); break;
+      case 'complete': tone(523, 0.1, 'triangle', 0.13); tone(659, 0.1, 'triangle', 0.12, 0.08); tone(784, 0.16, 'triangle', 0.12, 0.16); break;
+      case 'buy': tone(600, 0.07, 'square', 0.06); tone(900, 0.1, 'square', 0.05, 0.07); break;
+      case 'levelup': [660, 880, 1100].forEach((f, i) => tone(f, 0.12, 'triangle', 0.12, i * 0.07)); break;
+      case 'dayend': [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.18, 'triangle', 0.12, i * 0.11)); break;
+    }
+  }
+  function bgmTick(dt, paused) {
+    if (!AC || G.muted || !G.started) return;
+    bgmT -= dt;
+    if (bgmT > 0) return;
+    bgmT = 0.27;
+    if (paused || document.hidden) return;
+    const bar = Math.floor(bgmStep / 8) % BGM_CHORDS.length;
+    const chord = BGM_CHORDS[bar];
+    const idx = BGM_PATTERN[bgmStep % 8];
+    tone(chord[idx], 0.22, 'triangle', 0.026);
+    if (bgmStep % 8 === 0) tone(chord[0] / 2, 0.44, 'sine', 0.032);
+    bgmStep++;
+  }
+
+  /* ============================================================
+     THREE.JS SCENE
+     ============================================================ */
+  let renderer, scene, camera, clockT = 0;
+  const V = {
+    pattyMeshes: [], plateMeshes: [], baskets: [], basketFries: [], smokePool: [], smokes: [], flyers: [],
+    cartons: [], trayBurger: null, trayCola: null, colaGrp: null, colaPourCup: null, baconLid: null,
+    staff: {}, boardGroup: null, plateBtnEl: null,
+  };
+  let boardGroup = null;
+
+  function M(color, o) {
+    o = o || {};
+    const params = { color: color };
+    if (o.map) params.map = o.map;
+    if (o.emissive != null) { params.emissive = new THREE.Color(o.emissive); params.emissiveIntensity = o.ei == null ? 0.6 : o.ei; }
+    if (o.transparent) { params.transparent = true; params.opacity = o.opacity == null ? 1 : o.opacity; }
+    if (o.m) return new THREE.MeshPhongMaterial(Object.assign(params, { specular: 0x8f9aa2, shininess: 42 }));
+    return new THREE.MeshLambertMaterial(params);
+  }
+  function box(w, h, d, m, x, y, z, parent, cast, recv) {
+    const me = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+    me.position.set(x, y, z);
+    if (cast) me.castShadow = true;
+    if (recv) me.receiveShadow = true;
+    (parent || scene).add(me);
+    return me;
+  }
+  function cyl(rt, rb, h, m, x, y, z, parent, seg) {
+    const me = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg || 16), m);
+    me.position.set(x, y, z);
+    (parent || scene).add(me);
+    return me;
+  }
+  function sph(r, m, x, y, z, parent, wseg, hseg) {
+    const me = new THREE.Mesh(new THREE.SphereGeometry(r, wseg || 16, hseg || 12), m);
+    me.position.set(x, y, z);
+    (parent || scene).add(me);
+    return me;
+  }
+
+  function canvasTex(w, h, draw) {
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const g = c.getContext('2d'); draw(g, w, h);
+    const t = new THREE.CanvasTexture(c);
+    t.encoding = THREE.sRGBEncoding;
+    t.anisotropy = 4;
+    return t;
+  }
+  function tileTex(colA, grout, reps) {
+    const t = canvasTex(256, 256, (g) => {
+      g.fillStyle = grout; g.fillRect(0, 0, 256, 256);
+      for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) {
+        const x = i * 128 + 5, y = j * 128 + 5;
+        g.fillStyle = colA; g.fillRect(x, y, 118, 118);
+        g.fillStyle = 'rgba(255,255,255,0.32)'; g.fillRect(x + 5, y + 5, 108, 16);
+        g.fillStyle = 'rgba(120,80,40,0.08)'; g.fillRect(x + 5, y + 98, 108, 15);
+      }
+    });
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(reps[0], reps[1]);
+    return t;
+  }
+  function woodTex(base, dark, reps) {
+    const t = canvasTex(256, 256, (g) => {
+      g.fillStyle = base; g.fillRect(0, 0, 256, 256);
+      for (let i = 0; i < 4; i++) { g.fillStyle = 'rgba(60,35,10,0.16)'; g.fillRect(0, i * 64 + 61, 256, 3); }
+      g.globalAlpha = 0.13;
+      for (let i = 0; i < 70; i++) {
+        g.strokeStyle = Math.random() < 0.5 ? dark : '#fff3d6';
+        g.lineWidth = 1;
+        const y = Math.random() * 256;
+        g.beginPath(); g.moveTo(0, y);
+        g.bezierCurveTo(80, y + rnd(-5, 5), 170, y + rnd(-5, 5), 256, y + rnd(-4, 4));
+        g.stroke();
+      }
+      g.globalAlpha = 1;
+    });
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(reps[0], reps[1]);
+    return t;
+  }
+  function steelTex(reps) {
+    const t = canvasTex(128, 128, (g) => {
+      const gr = g.createLinearGradient(0, 0, 128, 0);
+      gr.addColorStop(0, '#e4e9ec'); gr.addColorStop(0.45, '#f8fafb'); gr.addColorStop(0.72, '#ccd4d9'); gr.addColorStop(1, '#e1e6e9');
+      g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+      g.globalAlpha = 0.16;
+      for (let i = 0; i < 40; i++) { g.fillStyle = Math.random() < 0.5 ? '#ffffff' : '#8b959c'; g.fillRect(Math.random() * 128, 0, 1, 128); }
+      g.globalAlpha = 1;
+    });
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(reps[0], reps[1]);
+    return t;
+  }
+  function signTex() {
+    return canvasTex(640, 360, (g) => {
+      g.fillStyle = '#3a2716'; g.fillRect(0, 0, 640, 360);
+      g.strokeStyle = '#9a7040'; g.lineWidth = 16; g.strokeRect(12, 12, 616, 336);
+      g.fillStyle = '#ffe7b3'; g.textAlign = 'center';
+      g.font = '900 118px Jua, "Noto Sans CJK KR", sans-serif';
+      g.fillText('수제버거', 320, 158);
+      g.fillStyle = '#f2b63c'; g.fillRect(130, 192, 380, 8);
+      g.fillStyle = '#ffe7b3'; g.font = '700 44px Jua, "Noto Sans CJK KR", sans-serif';
+      g.fillText('CLASSIC · BACON · DOUBLE', 320, 260);
+      g.fillStyle = '#e8c78a'; g.font = '700 36px Jua, "Noto Sans CJK KR", sans-serif';
+      g.fillText('HANDMADE BURGER & FRIES', 320, 314);
+    });
+  }
+
+  function buildScene() {
+    const canvas = $('scene');
+    renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight, false);
+    renderer.outputEncoding = THREE.sRGBEncoding;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.03;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
+    // graceful WebGL context loss handling (backgrounded phone / GPU reset)
+    canvas.addEventListener('webglcontextlost', function (e) {
+      e.preventDefault();
+      try { toast('화면을 다시 불러오는 중이에요…'); } catch (e2) { }
+      setTimeout(function () {
+        try { if (renderer && renderer.getContext().isContextLost()) { save(); location.reload(); } } catch (e3) { }
+      }, 1600);
+    }, false);
+    canvas.addEventListener('webglcontextrestored', function () {
+      // three.js re-inits on restore, but some GPUs present a black frame afterwards — reload cleanly (progress is saved)
+      try { save(); } catch (e2) { }
+      setTimeout(function () { try { location.reload(); } catch (e3) { } }, 350);
+    }, false);
+
+    scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xf1e2c6);
+    scene.fog = new THREE.Fog(0xf1e2c6, 8, 20);
+    camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.05, 40);
+    camera.position.set(0, 1.95, 1.92);
+    camera.lookAt(0, 1.41, 0.05);
+
+    /* lights */
+    scene.add(new THREE.HemisphereLight(0xfff0d2, 0x8a6a48, 0.21));
+    const dl = new THREE.DirectionalLight(0xffe4bc, 0.46);
+    dl.position.set(2.8, 3.8, 2.1);
+    dl.target.position.set(-0.2, 0.8, -0.3);
+    dl.castShadow = true;
+    dl.shadow.mapSize.set(512, 512);
+    const sc = dl.shadow.camera;
+    sc.left = -3.0; sc.right = 3.0; sc.top = 3.0; sc.bottom = -1.6; sc.near = 0.3; sc.far = 12;
+    sc.updateProjectionMatrix();
+    dl.shadow.bias = -0.0008;
+    scene.add(dl); scene.add(dl.target);
+    const roomL = new THREE.PointLight(0xffc98c, 0.17, 6, 2);
+    roomL.position.set(0.2, 1.7, -2.4);
+    scene.add(roomL);
+
+    /* materials */
+    const wallM = M(0xe6cb9f, { r: 0.95 });
+    const wall2M = M(0xc08a5a, { r: 0.95 });
+    const ceilingM = M(0xe9dcc2, { r: 0.95 });
+    const floorM = new THREE.MeshLambertMaterial({ map: woodTex('#a9733f', '#6e4419', [3, 3]) });
+    const diningFloorM = new THREE.MeshLambertMaterial({ map: woodTex('#b17b45', '#7a4d22', [3, 2]) });
+    const woodM = new THREE.MeshLambertMaterial({ map: woodTex('#b6712e', '#6a4014', [2, 1]) });
+    const woodDarkM = M(0x84562d, { r: 0.86 });
+    const boardM = new THREE.MeshLambertMaterial({ map: woodTex('#b87d45', '#7d4e22', [1, 1]) });
+    const steelM = new THREE.MeshPhongMaterial({ map: steelTex([1, 1]), color: 0xa7b3bb, specular: 0x7a858c, shininess: 55 });
+    const steelDarkM = new THREE.MeshPhongMaterial({ map: steelTex([1, 1]), color: 0x85929b, specular: 0x6a757c, shininess: 45 });
+    const tileWallM = new THREE.MeshLambertMaterial({ map: tileTex('#f6e4c4', '#c9a97c', [10, 1.4]) });
+    const tilePinkM = new THREE.MeshLambertMaterial({ map: tileTex('#ecaa7c', '#c07e55', [3.4, 0.85]) });
+    const darkM = M(0x26292b, { r: 0.6 });
+    const grillM = M(0x26292c, { r: 0.45, m: 0.3 });
+    const sunM = new THREE.MeshBasicMaterial({ color: 0xffe9b0 });
+
+    /* room shell */
+    box(7.4, 0.08, 6.6, floorM, 0, -0.04, -0.2, null, false, true);
+    box(7.4, 0.08, 6.6, ceilingM, 0, 2.66, -0.2);
+    box(0.12, 2.6, 6.6, wallM, -3.5, 1.3, -0.2, null, false, true);
+    box(0.12, 2.6, 6.6, wallM, 3.5, 1.3, -0.2, null, false, true);
+
+    /* back kitchen wall with pickup window (x -1.15..1.15, y 0.93..1.85) */
+    box(2.35, 2.6, 0.14, wallM, -2.325, 1.3, -1.10, null, false, true);
+    box(2.35, 2.6, 0.14, wallM, 2.325, 1.3, -1.10, null, false, true);
+    box(2.3, 0.93, 0.14, wallM, 0, 0.465, -1.10, null, false, true);
+    box(2.3, 0.75, 0.14, wallM, 0, 2.225, -1.10, null, false, true);
+    // tile wainscot + pink band
+    box(7.0, 0.93, 0.025, tileWallM, 0, 0.465, -1.02);
+    box(2.35, 0.6, 0.025, tilePinkM, -2.325, 1.23, -1.02);
+    box(2.35, 0.6, 0.025, tilePinkM, 2.325, 1.23, -1.02);
+    box(2.35, 0.05, 0.045, woodM, -2.325, 0.93, -1.0);
+    box(2.35, 0.05, 0.045, woodM, 2.325, 0.93, -1.0);
+    // window frame & pickup ledge
+    box(0.09, 1.02, 0.18, woodDarkM, -1.19, 1.4, -1.08);
+    box(0.09, 1.02, 0.18, woodDarkM, 1.19, 1.4, -1.08);
+    box(2.56, 0.11, 0.2, woodDarkM, 0, 1.9, -1.08);
+    box(2.95, 0.07, 0.34, woodM, 0, 0.895, -0.95, null, true, true); // top 0.93
+    box(2.95, 0.035, 0.04, woodDarkM, 0, 0.875, -0.765);
+
+    /* dining room behind window */
+    box(6.9, 0.05, 2.3, diningFloorM, 0, -0.02, -2.25, null, false, true);
+    box(7.0, 2.6, 0.12, wall2M, 0, 1.3, -3.36);
+    // sunny window on far dining wall (left, visible through pickup window)
+    box(0.86, 0.62, 0.04, sunM, -1.16, 1.06, -3.29);
+    box(1.0, 0.07, 0.08, woodDarkM, -1.16, 1.4, -3.27);
+    box(1.0, 0.07, 0.08, woodDarkM, -1.16, 0.72, -3.27);
+    box(0.06, 0.72, 0.08, woodDarkM, -1.65, 1.06, -3.27);
+    box(0.06, 0.72, 0.08, woodDarkM, -0.67, 1.06, -3.27);
+    box(0.04, 0.64, 0.06, woodDarkM, -1.16, 1.06, -3.27);
+    // dining wainscot + shelf with jars on the right
+    box(7.0, 0.5, 0.03, M(0xa87246, { r: 0.85 }), 0, 0.26, -3.3);
+    box(1.25, 0.05, 0.2, woodM, 1.25, 0.92, -3.2);
+    box(1.25, 0.05, 0.2, woodM, 1.25, 1.35, -3.2);
+    for (const jx of [0.85, 1.1, 1.35, 1.6]) { cyl(0.05, 0.055, 0.17, M(jx === 1.1 || jx === 1.6 ? 0xc9503a : 0x4f8f6a, { r: 0.5 }), jx, 1.06, -3.2, null, 8); }
+    for (const jx of [0.95, 1.25, 1.55]) { cyl(0.045, 0.05, 0.15, M(jx === 1.25 ? 0xd9a02c : 0x8a6cc2, { r: 0.5 }), jx, 1.48, -3.2, null, 8); }
+    // menu chalkboard on right
+    box(0.7, 0.5, 0.04, M(0x2f3a33, { r: 0.9 }), 1.25, 1.95, -3.28);
+    box(0.78, 0.06, 0.06, woodDarkM, 1.25, 2.22, -3.27);
+    box(0.78, 0.06, 0.06, woodDarkM, 1.25, 1.68, -3.27);
+    box(0.5, 0.05, 0.02, M(0xfff0c8, { r: 0.8 }), 1.25, 2.05, -3.25);
+    box(0.4, 0.05, 0.02, M(0xfff0c8, { r: 0.8 }), 1.2, 1.92, -3.25);
+    box(0.46, 0.05, 0.02, M(0xffd98a, { r: 0.8 }), 1.25, 1.8, -3.25);
+    // hanging signboard in dining room (visible through window, left)
+    const signMats = [woodDarkM, woodDarkM, woodDarkM, woodDarkM, new THREE.MeshLambertMaterial({ map: signTex() }), woodDarkM];
+    const sign = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.42, 0.05), signMats);
+    sign.position.set(-1.06, 1.62, -3.2);
+    scene.add(sign);
+    box(0.02, 0.28, 0.02, darkM, -1.32, 1.97, -3.2);
+    box(0.02, 0.28, 0.02, darkM, -0.80, 1.97, -3.2);
+    // tables & chairs
+    const tableTopM = M(0xe8c48c, { r: 0.75 });
+    const chairM = M(0xcf9a5c, { r: 0.85 });
+    function table(x, z, rot) {
+      const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = rot;
+      cyl(0.34, 0.34, 0.04, tableTopM, 0, 0.72, 0, g, 12);
+      cyl(0.035, 0.04, 0.7, darkM, 0, 0.36, 0, g, 8);
+      cyl(0.18, 0.2, 0.03, darkM, 0, 0.015, 0, g, 12);
+      for (const s of [-1, 1]) {
+        box(0.28, 0.04, 0.28, chairM, 0, 0.44, s * 0.55, g);
+        box(0.28, 0.3, 0.045, chairM, 0, 0.63, s * 0.68, g);
+        cyl(0.025, 0.025, 0.42, darkM, 0, 0.22, s * 0.55, g, 6);
+      }
+      scene.add(g);
+    }
+    table(-0.42, -2.6, 0.35);
+    table(0.98, -2.85, -0.3);
+    // pendant lamps
+    const shadeM = M(0xe8b25c, { r: 0.6, emissive: 0xffb24a, ei: 0.4 });
+    const bulbM = M(0xfff3c8, { r: 0.3, emissive: 0xffe9a8, ei: 1.4 });
+    cyl(0.01, 0.01, 0.35, darkM, 0.48, 2.28, -2.55, null, 6);
+    cyl(0.06, 0.2, 0.15, shadeM, 0.48, 2.06, -2.55, null, 14);
+    sph(0.055, bulbM, 0.48, 1.99, -2.55, null, 10, 8);
+
+    /* counter: top y=0.90, z -0.29..0.79, front face z~0.72 (y 0.28..0.87), dark recess below */
+    box(5.3, 0.60, 0.94, steelDarkM, 0, 0.58, 0.24, null, true, true);   // y 0.28..0.88, z -0.23..0.71
+    box(5.2, 0.32, 0.9, M(0x3b342c, { r: 0.9 }), 0, 0.14, 0.22);          // dark kick space
+    box(5.3, 0.07, 1.08, woodM, 0, 0.865, 0.25, null, true, true);      // top y=0.90, z -0.29..0.79
+    // seams / handles / knobs
+    for (const sx of [-0.62, 0.66, 1.92]) box(0.02, 0.56, 0.012, darkM, sx, 0.58, 0.715);
+    for (const hx of [-1.34, -0.02, 1.30]) box(0.34, 0.042, 0.04, steelM, hx, 0.675, 0.735);
+    for (const kx of [-1.76, -1.50, -1.24]) {
+      const kn = cyl(0.036, 0.036, 0.055, darkM, kx, 0.74, 0.735, null, 12); kn.rotation.x = Math.PI / 2;
+    }
+    box(0.055, 0.055, 0.03, M(0xe04a3a, { r: 0.4, emissive: 0xd93a2a, ei: 0.9 }), -0.94, 0.74, 0.73);
+
+    /* grill unit: box x -1.66..-0.68 (center -1.17), z -0.12..0.36 */
+    box(0.98, 0.06, 0.48, steelDarkM, -1.17, 0.925, 0.12, null, true, true); // top 0.955
+    box(0.98, 0.028, 0.03, darkM, -1.17, 0.90, 0.365);
+    box(0.92, 0.018, 0.40, grillM, -1.17, 0.964, 0.12, null, false, true); // top 0.973
+    box(0.92, 0.022, 0.02, M(0xe07a1c, { r: 0.4, emissive: 0xe06a10, ei: 0.9 }), -1.17, 0.962, 0.325);
+    box(0.98, 0.036, 0.03, darkM, -1.17, 0.938, 0.365);
+    for (let i = 0; i < 4; i++) { const br = cyl(0.062, 0.062, 0.006, M(0x15171a, { r: 0.5 }), K.grillX[i], 0.975, K.grillZ, null, 16); }
+    box(0.98, 0.17, 0.045, steelM, -1.17, 1.03, -0.115);
+    for (let i = 0; i < 5; i++) box(0.1, 0.04, 0.012, darkM, -1.52 + i * 0.175, 1.05, -0.09);
+
+    /* warm plate */
+    box(0.20, 0.018, 0.2, steelM, K.plateX, 0.918, K.plateZ);
+    box(0.16, 0.012, 0.16, M(0xdde3e6, { r: 0.5 }), K.plateX, 0.93, K.plateZ);
+    const plateSpots = [[-0.04, -0.04], [0.04, -0.04], [-0.04, 0.04], [0.04, 0.04]];
+    for (let i = 0; i < 4; i++) {
+      const pm = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.022, 12), M(0x8a4a26, { r: 0.85 }));
+      pm.position.set(K.plateX + plateSpots[i][0], 0.948, K.plateZ + plateSpots[i][1]);
+      pm.visible = false;
+      scene.add(pm);
+      V.plateMeshes.push(pm);
+    }
+
+    /* cutting board: x -0.51..0.11, z 0.07..0.43 */
+    box(0.62, 0.05, 0.36, boardM, K.boardX, 0.925, K.boardZ, null, true, true); // top 0.95
+    box(0.07, 0.045, 0.09, boardM, K.boardX - 0.31, 0.922, K.boardZ - 0.2);
+
+    /* ingredient bins */
+    const binTopM = M(0xcfd6da, { r: 0.45, m: 0.4 });
+    for (const b of K.bins) {
+      box(0.30, 0.095, 0.24, steelM, b.x, 0.9475, b.z, null, false, true);
+      box(0.25, 0.012, 0.19, binTopM, b.x, 0.996, b.z);
+      if (b.ing === 'bun') {
+        for (const sx of [-0.06, 0.06]) {
+          const bb = new THREE.Mesh(new THREE.SphereGeometry(0.056, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), M(0xe2a55c, { r: 0.8 }));
+          bb.position.set(b.x + sx, 1.0, b.z); bb.scale.y = 0.72; scene.add(bb);
+        }
+      } else if (b.ing === 'cheese') {
+        for (let i = 0; i < 3; i++) box(0.16, 0.014, 0.12, M(0xffab12, { r: 0.5 }), b.x, 1.006 + i * 0.016, b.z).rotation.y = 0.1 * i;
+      } else if (b.ing === 'lettuce') {
+        for (let i = 0; i < 3; i++) sph(0.055, M(0x7cc24a, { r: 0.85 }), b.x - 0.055 + i * 0.055, 1.01, b.z + (i % 2 ? 0.02 : -0.012), null, 10, 8).scale.y = 0.55;
+      } else if (b.ing === 'bacon') {
+        for (let i = 0; i < 3; i++) box(0.18, 0.012, 0.036, M(0xc25a33, { r: 0.7 }), b.x, 1.008 + i * 0.013, b.z - 0.035 + i * 0.035).rotation.y = 0.12 * (i - 1);
+        V.baconLid = box(0.32, 0.025, 0.26, steelDarkM, b.x, 1.03, b.z);
+      } else if (b.ing === 'pickle') {
+        for (let i = 0; i < 4; i++) cyl(0.032, 0.032, 0.016, M(0x7a9c33, { r: 0.55 }), b.x - 0.06 + (i % 2) * 0.11, 1.006, b.z - 0.035 + Math.floor(i / 2) * 0.07, null, 10);
+      } else if (b.ing === 'tomato') {
+        for (let i = 0; i < 4; i++) cyl(0.042, 0.042, 0.016, M(0xd9342a, { r: 0.6 }), b.x - 0.06 + (i % 2) * 0.11, 1.006, b.z - 0.035 + Math.floor(i / 2) * 0.07, null, 12);
+      } else if (b.ing === 'sauce') {
+        for (const sc2 of [[-0.06, 0xd93a2b], [0.06, 0xf0b41e]]) {
+          cyl(0.034, 0.038, 0.14, M(sc2[1], { r: 0.45 }), b.x + sc2[0], 1.065, b.z, null, 12);
+          cyl(0.012, 0.022, 0.05, M(sc2[1], { r: 0.45 }), b.x + sc2[0], 1.16, b.z, null, 10);
+        }
+      }
+    }
+
+    /* fryer: x 0.76..1.42 (center 1.09), z 0.06..0.56 */
+    box(0.66, 0.10, 0.50, steelDarkM, 1.09, 0.95, 0.31, null, true, true); // top 1.0
+    box(0.56, 0.026, 0.40, darkM, 1.09, 0.996, 0.31);
+    box(0.50, 0.016, 0.34, M(0xd09a1c, { r: 0.2, m: 0.1, emissive: 0x8a5c08, ei: 0.5 }), 1.09, 1.011, 0.31);
+    box(0.66, 0.13, 0.05, steelDarkM, 1.09, 1.05, 0.085);
+    box(0.04, 0.028, 0.016, M(0x3fae58, { r: 0.4, emissive: 0x2a9a42, ei: 0.8 }), 0.95, 1.065, 0.114);
+    box(0.04, 0.028, 0.016, M(0xe04a3a, { r: 0.4, emissive: 0xd93a2a, ei: 0.8 }), 1.05, 1.065, 0.114);
+    const wireM = M(0xb9c2c8, { r: 0.35, m: 0.6 });
+    for (let i = 0; i < 2; i++) {
+      const bg = new THREE.Group(); bg.position.set(K.fryX[i], 1.01, K.fryZ);
+      box(0.22, 0.012, 0.18, wireM, 0, 0.006, 0, bg);
+      box(0.22, 0.07, 0.012, wireM, 0, 0.042, -0.09, bg);
+      box(0.22, 0.07, 0.012, wireM, 0, 0.042, 0.09, bg);
+      box(0.012, 0.07, 0.18, wireM, -0.11, 0.042, 0, bg);
+      box(0.012, 0.07, 0.18, wireM, 0.11, 0.042, 0, bg);
+      const hd = cyl(0.013, 0.013, 0.2, darkM, 0, 0.12, 0.135, bg, 8); hd.rotation.x = -0.95;
+      const fg = new THREE.Group(); bg.add(fg);
+      for (let k = 0; k < 12; k++) {
+        const f = box(0.02, 0.022, 0.1, M(0xf6e7b0, { r: 0.7 }), rnd(-0.07, 0.07), 0.032 + rnd(0, 0.018), rnd(-0.05, 0.05), fg);
+        f.rotation.y = rnd(0, 3.1); f.rotation.z = rnd(-0.3, 0.3);
+      }
+      fg.visible = false;
+      scene.add(bg);
+      V.baskets.push(bg);
+      V.basketFries.push(fg);
+    }
+
+    /* cola machine on the pickup ledge (unlocked later) */
+    const cg = new THREE.Group(); cg.position.set(K.colaX, 0.93, K.colaZ);
+    box(0.28, 0.42, 0.26, M(0xc9432f, { r: 0.45, m: 0.15 }), 0, 0.21, 0, cg, true);
+    box(0.2, 0.15, 0.02, M(0xfff5e0, { r: 0.7 }), 0, 0.3, 0.135, cg);
+    box(0.06, 0.035, 0.025, M(0x3a2a1c, { r: 0.6 }), 0, 0.19, 0.14, cg);
+    cyl(0.016, 0.016, 0.05, steelM, 0, 0.155, 0.1, cg, 8);
+    box(0.12, 0.014, 0.08, steelM, 0, 0.012, 0.09, cg);
+    cg.visible = false;
+    scene.add(cg);
+    V.colaGrp = cg;
+    const pourCup = new THREE.Group();
+    cyl(0.038, 0.028, 0.095, M(0xfff6e6, { r: 0.6 }), 0, 0.048, 0, pourCup, 10);
+    cyl(0.039, 0.035, 0.032, M(0xc9432f, { r: 0.6 }), 0, 0.057, 0, pourCup, 10);
+    pourCup.position.set(K.colaX, 0.955, K.colaZ + 0.10);
+    pourCup.visible = false;
+    scene.add(pourCup);
+    V.colaPourCup = pourCup;
+
+    /* serving tray on the pickup ledge */
+    const trayG = new THREE.Group(); trayG.position.set(K.trayX, 0.94, K.trayZ);
+    box(0.48, 0.026, 0.32, woodM, 0, 0.012, 0, trayG);
+    box(0.43, 0.008, 0.27, M(0xe4c08a, { r: 0.8 }), 0, 0.028, 0, trayG);
+    scene.add(trayG);
+
+    /* patty meshes on the grill */
+    for (let i = 0; i < 4; i++) {
+      const pm = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.042, 14), M(0xd98f7b, { r: 0.8 }));
+      pm.position.set(K.grillX[i], 0.99, K.grillZ);
+      pm.visible = false;
+      scene.add(pm);
+      V.pattyMeshes.push(pm);
+    }
+
+    /* board group */
+    resetBoardGroup();
+
+    /* smoke sprites */
+    V.smokeTex = canvasTex(64, 64, (g) => {
+      const gr = g.createRadialGradient(32, 32, 2, 32, 32, 30);
+      gr.addColorStop(0, 'rgba(255,255,255,0.92)');
+      gr.addColorStop(0.55, 'rgba(255,255,255,0.38)');
+      gr.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+    });
+    for (let i = 0; i < 16; i++) {
+      const m = new THREE.SpriteMaterial({ map: V.smokeTex, transparent: true, depthWrite: false, opacity: 0.5, color: 0xfff7e8 });
+      const s = new THREE.Sprite(m); s.visible = false; scene.add(s); V.smokePool.push(s);
+    }
+  }
+
+  function resetBoardGroup() {
+    if (boardGroup) { scene.remove(boardGroup); }
+    boardGroup = new THREE.Group();
+    boardGroup.position.set(K.boardX, K.boardTop, K.boardZ);
+    scene.add(boardGroup);
+    V.boardGroup = boardGroup;
+  }
+
+  /* ---------------- burger layer builders ---------------- */
+  function makeLayer(ing, isTop, quality) {
+    const g = new THREE.Group();
+    if (ing === 'bun') {
+      if (isTop) {
+        const dome = new THREE.Mesh(new THREE.SphereGeometry(0.13, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), M(0xd88f3a, { r: 0.78 }));
+        dome.scale.y = 0.62; g.add(dome);
+        for (let i = 0; i < 9; i++) {
+          const s = new THREE.Mesh(new THREE.SphereGeometry(0.0095, 6, 5), M(0xfff0d0, { r: 0.6 }));
+          const a = i * 2.1, rr = 0.035 + (i % 3) * 0.026;
+          s.position.set(Math.cos(a) * rr, 0.069 - rr * 0.42, Math.sin(a) * rr);
+          s.scale.y = 0.55; g.add(s);
+        }
+      } else {
+        const base = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.116, 0.05, 16), M(0xd88f3a, { r: 0.78 })); base.position.y = 0.025; g.add(base);
+        const face = new THREE.Mesh(new THREE.CylinderGeometry(0.123, 0.123, 0.006, 16), M(0xf8dfb2, { r: 0.9 })); face.position.y = 0.05; g.add(face);
+      }
+    } else if (ing === 'patty') {
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(0.118, 0.118, 0.036, 16), M(quality === 'perfect' ? 0x8f4d26 : 0x7a421f, { r: 0.86 }));
+      m.position.y = 0.02; g.add(m);
+      for (let i = -1; i <= 1; i++) { const mk = box(0.19, 0.005, 0.016, M(0x472310, { r: 0.9 }), 0, 0.04, i * 0.052, g); mk.rotation.y = 0.7; }
+    } else if (ing === 'cheese') {
+      const m = box(0.24, 0.016, 0.24, M(0xffab12, { r: 0.5 }), 0, 0.01, 0, g); m.rotation.y = Math.PI / 4;
+    } else if (ing === 'lettuce') {
+      for (let k = 0; k < 3; k++) {
+        const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.137 - k * 0.008, 0.14, 0.009, 10 + k * 2), M(k === 1 ? 0x7cc63f : 0x5fae31, { r: 0.85 }));
+        disc.position.y = 0.006 + k * 0.008; disc.rotation.y = k * 0.9; disc.scale.x = 1 + (k === 0 ? 0.06 : 0); g.add(disc);
+      }
+    } else if (ing === 'tomato') {
+      for (let k = 0; k < 2; k++) {
+        const t = new THREE.Mesh(new THREE.CylinderGeometry(0.108, 0.108, 0.016, 12), M(0xd9342a, { r: 0.6 }));
+        t.position.set(k ? 0.032 : -0.02, 0.011 + k * 0.012, k ? -0.02 : 0.014); g.add(t);
+      }
+    } else if (ing === 'pickle') {
+      for (let k = 0; k < 3; k++) {
+        const p = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.016, 8), M(0x7a9c33, { r: 0.55 }));
+        p.position.set(-0.085 + k * 0.085, 0.01, (k - 1) * 0.036); p.rotation.y = k; g.add(p);
+      }
+    } else if (ing === 'bacon') {
+      for (let k = 0; k < 2; k++) { const b = box(0.21, 0.018, 0.052, M(k ? 0xb84f2c : 0xc25a33, { r: 0.7 }), 0, 0.011, k ? 0.035 : -0.032, g); b.rotation.y = k ? 0.18 : -0.12; }
+    } else if (ing === 'sauce') {
+      const s = new THREE.Mesh(new THREE.CylinderGeometry(0.121, 0.121, 0.01, 16), M(0xd93c1c, { r: 0.35 })); s.position.y = 0.007; g.add(s);
+    }
+    return g;
+  }
+  function layerH(ing, isTop) {
+    switch (ing) {
+      case 'bun': return isTop ? 0.082 : 0.057;
+      case 'patty': return 0.045;
+      case 'cheese': return 0.024;
+      case 'lettuce': return 0.03;
+      case 'tomato': return 0.03;
+      case 'pickle': return 0.024;
+      case 'bacon': return 0.028;
+      case 'sauce': return 0.014;
+    }
+    return 0.03;
+  }
+  function isTopBun(ing, idx) { return ing === 'bun' && idx > 0; }
+  function stackHeight(stack, upto) {
+    let h = 0;
+    for (let i = 0; i < upto; i++) h += layerH(stack[i].ing, isTopBun(stack[i].ing, i));
+    return h;
+  }
+  function rebuildBoardVisual() {
+    resetBoardGroup();
+    let y = 0;
+    const st = G.board.stack;
+    for (let i = 0; i < st.length; i++) {
+      const top = isTopBun(st[i].ing, i);
+      const lay = makeLayer(st[i].ing, top, st[i].q);
+      lay.position.set(0, y, 0);
+      boardGroup.add(lay);
+      y += layerH(st[i].ing, top);
+    }
+  }
+  function addLayerVisual(ing, idx, quality) {
+    const st = G.board.stack;
+    const top = isTopBun(ing, idx);
+    const y = stackHeight(st, idx);
+    const lay = makeLayer(ing, top, quality);
+    lay.position.set(0, y, 0);
+    lay.userData.pop = 0;
+    boardGroup.add(lay);
+  }
+
+  function makeCarton() {
+    const g = new THREE.Group();
+    box(0.12, 0.135, 0.06, M(0xd93a30, { r: 0.65 }), 0, 0.068, 0, g);
+    box(0.122, 0.032, 0.062, M(0xfff3dc, { r: 0.8 }), 0, 0.08, 0, g);
+    for (let i = 0; i < 6; i++) {
+      const f = box(0.016, 0.085, 0.016, M(0xf5c23c, { r: 0.7 }), -0.04 + i * 0.016, 0.16, (i % 2 ? 0.01 : -0.01), g);
+      f.rotation.z = (i - 2.5) * 0.07;
+    }
+    return g;
+  }
+  function makeTrayCola() {
+    const g = new THREE.Group();
+    cyl(0.044, 0.034, 0.11, M(0xfff6e6, { r: 0.55 }), 0, 0.055, 0, g, 14);
+    cyl(0.045, 0.04, 0.036, M(0xd8483a, { r: 0.55 }), 0, 0.068, 0, g, 14);
+    cyl(0.006, 0.006, 0.1, M(0xe04a3a, { r: 0.5 }), 0.016, 0.15, 0, g, 6).rotation.z = -0.2;
+    return g;
+  }
+
+  /* ---------------- people ---------------- */
+  const SKINS = [0xf7cfa8, 0xf1bb8f, 0xe3a474, 0xffd9b8];
+  const HAIRS = [0x2f221a, 0x4a3222, 0x1f1a17, 0x6b4526, 0x8a5e34];
+  const CLOTHS = [0x6aa84f, 0x4a86c8, 0xd96a4a, 0xe0b23c, 0x8a6cc2, 0x4fa8a0, 0xd9739a, 0x6f7a86];
+  const HATS = [0xf2c230, 0xe2554a, 0x4a86c8, 0x5aab5a, 0xe08a2c, 0x8a6cc2, 0x2f3a4a, 0xf0ead8];
+  function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+  function randomLook() {
+    const beanie = Math.random() < 0.45;
+    return { skin: pick(SKINS), cloth: pick(CLOTHS), hat: beanie ? pick(HATS) : pick(HAIRS), accent: pick(HATS), hatStyle: beanie ? 'beanie' : 'hair' };
+  }
+  const STAFF_LOOK = {
+    grill: { skin: 0xf1bb8f, cloth: 0xf4f0e6, hat: 0xe0673a, apron: 0xe0673a, hatStyle: 'chef' },
+    fry: { skin: 0xe3a474, cloth: 0xf4f0e6, hat: 0xd99a16, apron: 0xd99a16, hatStyle: 'chef' },
+    assemble: { skin: 0xf7cfa8, cloth: 0xf4f0e6, hat: 0x4a9d4f, apron: 0x4a9d4f, hatStyle: 'chef' },
+    counter: { skin: 0xf1bb8f, cloth: 0xf4f0e6, hat: 0x3d7fd1, apron: 0x3d7fd1, hatStyle: 'chef' },
+  };
+  function makePerson(look) {
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.17, 0.3, 3, 10), M(look.cloth, { r: 0.9 }));
+    body.position.y = 1.22; body.castShadow = true; g.add(body);
+    if (look.apron) box(0.3, 0.34, 0.03, M(look.apron, { r: 0.9 }), 0, 1.2, 0.16, g);
+    else {
+      const collar = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.028, 8, 20), M(look.accent == null ? 0xfff3dc : look.accent, { r: 0.85 }));
+      collar.rotation.x = Math.PI / 2; collar.position.y = 1.44; g.add(collar);
+      box(0.30, 0.035, 0.02, M(0x5a4632, { r: 0.8 }), 0, 1.06, 0.165, g);
+    }
+    const arms = [];
+    for (const s of [-1, 1]) {
+      const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.22, 2, 6), M(look.cloth, { r: 0.9 }));
+      arm.position.set(s * 0.225, 1.24, 0.02); arm.rotation.z = s * -0.18; g.add(arm); arms.push(arm);
+    }
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.19, 16, 12), M(look.skin, { r: 0.72 }));
+    head.position.y = 1.62; head.castShadow = true; g.add(head);
+    if (look.hatStyle === 'chef') {
+      const hb = new THREE.Mesh(new THREE.CylinderGeometry(0.175, 0.17, 0.11, 16), M(0xffffff, { r: 0.9 })); hb.position.y = 1.85; g.add(hb);
+      const puff = new THREE.Mesh(new THREE.SphereGeometry(0.17, 16, 12), M(0xffffff, { r: 0.95 })); puff.position.y = 1.96; puff.scale.y = 0.72; g.add(puff);
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.178, 0.174, 0.045, 16), M(look.hat, { r: 0.7 })); band.position.y = 1.82; g.add(band);
+    } else if (look.hatStyle === 'beanie') {
+      const cap = new THREE.Mesh(new THREE.SphereGeometry(0.202, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), M(look.hat, { r: 0.92 })); cap.position.y = 1.675; g.add(cap);
+      const brim = new THREE.Mesh(new THREE.TorusGeometry(0.188, 0.028, 6, 16), M(look.hat, { r: 0.92 })); brim.rotation.x = Math.PI / 2; brim.position.y = 1.71; g.add(brim);
+    } else {
+      const hair = new THREE.Mesh(new THREE.SphereGeometry(0.205, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.52), M(look.hat, { r: 0.95 })); hair.position.y = 1.665; g.add(hair);
+      const bang = box(0.26, 0.055, 0.05, M(look.hat, { r: 0.95 }), 0, 1.765, 0.15, g); bang.rotation.x = 0.3;
+    }
+    const dark = M(0x2a1c12, { r: 0.4 });
+    for (const s of [-1, 1]) {
+      const e = new THREE.Mesh(new THREE.SphereGeometry(0.026, 10, 8), dark); e.position.set(s * 0.068, 1.615, 0.172); e.scale.z = 0.6; g.add(e);
+      const hl = new THREE.Mesh(new THREE.SphereGeometry(0.009, 6, 5), new THREE.MeshBasicMaterial({ color: 0xffffff })); hl.position.set(s * 0.068 + 0.01, 1.626, 0.186); g.add(hl);
+      const bl = new THREE.Mesh(new THREE.CircleGeometry(0.03, 12), new THREE.MeshBasicMaterial({ color: 0xff9b8f, transparent: true, opacity: 0.6 }));
+      bl.position.set(s * 0.115, 1.558, 0.15); bl.rotation.y = s * 0.55; g.add(bl);
+    }
+    const smile = new THREE.Mesh(new THREE.TorusGeometry(0.042, 0.012, 6, 14, Math.PI), dark);
+    smile.position.set(0, 1.556, 0.172); smile.rotation.z = Math.PI; g.add(smile);
+    g.userData.arms = arms;
+    return g;
+  }
+
+  /* ---------------- smoke & flyers ---------------- */
+  function spawnSmoke(x, y, z, scale) {
+    let s = V.smokePool.pop();
+    if (!s) return;
+    s.visible = true;
+    s.position.set(x + rnd(-0.03, 0.03), y, z + rnd(-0.03, 0.03));
+    const sc = scale || rnd(0.16, 0.24);
+    s.scale.set(sc, sc, 1);
+    s.material.opacity = 0.34;
+    s.userData.life = 0; s.userData.max = rnd(0.7, 1.1); s.userData.vy = rnd(0.42, 0.62); s.userData.vx = rnd(-0.06, 0.06); s.userData.s0 = sc;
+    V.smokes.push(s);
+  }
+  function updateSmoke(dt, active) {
+    for (let i = V.smokes.length - 1; i >= 0; i--) {
+      const s = V.smokes[i], u = s.userData;
+      u.life += dt;
+      const k = u.life / u.max;
+      if (k >= 1) { s.visible = false; V.smokes.splice(i, 1); V.smokePool.push(s); continue; }
+      s.position.y += u.vy * dt; s.position.x += u.vx * dt;
+      const sc = u.s0 * (1 + k * 1.5);
+      s.scale.set(sc, sc, 1);
+      s.material.opacity = 0.34 * (1 - k);
+    }
+  }
+  function flyTo(obj, to, dur, cb, scaleTo) {
+    V.flyers.push({ obj: obj, from: obj.position.clone(), to: to.clone(), t: 0, dur: dur, cb: cb, s0: obj.scale.x, s1: scaleTo == null ? obj.scale.x : scaleTo });
+  }
+  function updateFlyers(dt) {
+    for (let i = V.flyers.length - 1; i >= 0; i--) {
+      const f = V.flyers[i];
+      f.t += dt;
+      const k = clamp(f.t / f.dur, 0, 1), e = k * k * (3 - 2 * k);
+      f.obj.position.lerpVectors(f.from, f.to, e);
+      f.obj.position.y += Math.sin(k * Math.PI) * 0.14;
+      const s = lerp(f.s0, f.s1, e);
+      f.obj.scale.setScalar(Math.max(0.001, s));
+      if (k >= 1) { V.flyers.splice(i, 1); if (f.cb) f.cb(); }
+    }
+  }
+
+  /* ============================================================
+     CAMERA
+     ============================================================ */
+  const CAM = {
+    overview: { p: new THREE.Vector3(0, 1.95, 1.92), l: new THREE.Vector3(0, 1.41, 0.05) },
+    grill: { p: new THREE.Vector3(-0.76, 1.42, 0.98), l: new THREE.Vector3(-1.10, 0.99, 0.14) },
+    assemble: { p: new THREE.Vector3(-0.14, 1.38, 1.05), l: new THREE.Vector3(-0.14, 0.99, 0.26) },
+    fry: { p: new THREE.Vector3(1.12, 1.38, 1.05), l: new THREE.Vector3(1.12, 0.99, 0.25) },
+    serve: { p: new THREE.Vector3(0.32, 1.36, 0.32), l: new THREE.Vector3(0.30, 1.02, -1.2) },
+  };
+  let camFocus = 'overview';
+  const camCur = { p: CAM.overview.p.clone(), l: CAM.overview.l.clone() };
+  function setFocus(name) {
+    camFocus = (camFocus === name) ? 'overview' : name;
+    document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.dataset.f === camFocus));
+    sfx('click');
+  }
+  function updateCamera(dt) {
+    const tgt = CAM[camFocus] || CAM.overview;
+    const k = 1 - Math.exp(-dt * 6);
+    camCur.p.lerp(tgt.p, k); camCur.l.lerp(tgt.l, k);
+    camera.position.set(camCur.p.x + Math.sin(clockT * 0.8) * 0.01, camCur.p.y + Math.sin(clockT * 1.25) * 0.006, camCur.p.z);
+    camera.lookAt(camCur.l.x, camCur.l.y, camCur.l.z);
+  }
+
+  /* ============================================================
+     ANCHORS / BUBBLES / CHIPS
+     ============================================================ */
+  const ANCHORS = [];
+  const _v3 = new THREE.Vector3();
+  function addAnchor(el, x, y, z, show, top) {
+    ANCHORS.push({ el: el, pos: new THREE.Vector3(x, y, z), show: show, top: !!top });
+  }
+  function addDynAnchor(el, getPos, show, top, ref) {
+    ANCHORS.push({ el: el, getPos: getPos, show: show, top: !!top, ref: ref || null });
+  }
+  function updateAnchors() {
+    const w = window.innerWidth, h = window.innerHeight;
+    for (const a of ANCHORS) {
+      let show = true;
+      if (a.show) { try { show = !!a.show(); } catch (e) { show = false; } }
+      if (!show) { if (a.el.style.display !== 'none') a.el.style.display = 'none'; continue; }
+      let p;
+      if (a.getPos) { try { p = a.getPos(); } catch (e) { p = null; } if (!p) { a.el.style.display = 'none'; continue; } }
+      else p = a.pos;
+      _v3.set(p.x, p.y, p.z).project(camera);
+      if (_v3.z > 1 || _v3.z < -1) { a.el.style.display = 'none'; continue; }
+      if (a.el.style.display === 'none') a.el.style.display = '';
+      let x = (_v3.x * 0.5 + 0.5) * w, y = (-_v3.y * 0.5 + 0.5) * h;
+      if (a.ref && a.ref.w) {
+        const hw = a.ref.w / 2 + 4, hh = a.ref.h / 2 + 2;
+        const fs = parseFloat(document.documentElement.style.fontSize) || 16;
+        const topY = fs * 5.1, botY = h - fs * 3.3;
+        x = clamp(x, hw + 4, w - hw - 4);
+        y = clamp(y, topY + hh, Math.max(topY + hh, botY - hh));
+      }
+      a.el.style.transform = 'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px) translate(-50%,' + (a.top ? '-100%' : '-50%') + ')';
+    }
+  }
+
+  let RING_GRILL = [], RING_FRY = [], BIN_EL = {}, TAB_EL = {};
+  let BUB = [];
+
+  function buildAnchors() {
+    RING_GRILL = Array.from(document.querySelectorAll('.gslot'));
+    RING_FRY = Array.from(document.querySelectorAll('.fbask'));
+    document.querySelectorAll('.bin').forEach(b => { BIN_EL[b.dataset.ing] = b; });
+    TAB_EL = {};
+    document.querySelectorAll('.tab').forEach(t => { TAB_EL[t.dataset.f] = t; });
+    BUB = [EL.bub0].map(el => ({ el: el, key: null, bar: null }));
+
+    for (let i = 0; i < 4; i++) addAnchor(RING_GRILL[i], K.grillX[i], 0.992, K.grillZ, () => G.started);
+    for (let i = 0; i < 2; i++) addAnchor(RING_FRY[i], K.fryX[i], 1.06, K.fryZ, () => G.started);
+    for (const b of K.bins) addAnchor(BIN_EL[b.ing], b.x, 1.14, b.z + 0.035, () => G.started);
+    addAnchor(EL.btnCola, K.colaX, 1.40, K.colaZ, () => G.started && !!G.up.menuCola);
+    addAnchor(EL.btnServe, K.trayX, 1.19, K.trayZ, () => G.started);
+    V.plateBtnEl = document.querySelector('.bin[data-ing="patty"]');
+    addAnchor(V.plateBtnEl, K.plateX, 1.06, K.plateZ + 0.035, () => G.started);
+
+    addDynAnchor(BUB[0].el, () => {
+      const o = G.queue[0]; if (!o || !o.obj) return null;
+      const p = o.obj.group.position;
+      return { x: p.x + 0.96, y: 1.62, z: p.z + 0.10 };
+    }, () => G.started && !!G.queue[0] && !!G.queue[0].obj, false, BUB[0]);
+    const chipEls = { grill: EL.chipGrill, fry: EL.chipFry, assemble: EL.chipAssemble, counter: EL.chipCounter };
+    for (const role of STAFF_ORDER) {
+      const chip = chipEls[role];
+      chip._ref = { w: 0, h: 0 };
+      addDynAnchor(chip, () => {
+        const c = V.staff[role]; if (!c) return null;
+        const p = c.group.position;
+        return { x: p.x + 0.30, y: 1.36, z: p.z + 0.04 };
+      }, () => G.started && !!V.staff[role], false, chip._ref);
+    }
+  }
+
+  function bubbleHTML(o) {
+    const m = MENUS[o.menu];
+    let html = '<div class="frow"><span class="bname">' + m.name + '</span><span class="bprice">' + fmtW(o.total) + '</span></div>' +
+      '<div class="bicons"><span class="bic">' + m.emoji + '</span>' + (o.fries ? '<span class="bic">🍟</span>' : '') + (o.cola ? '<span class="bic">🥤</span>' : '') + '</div>' +
+      '<div class="bpat"><i></i></div>';
+    if (G.queue.length > 1) {
+      const nexts = G.queue.slice(1).map(q => MENUS[q.menu].emoji + (q.fries ? '🍟' : '') + (q.cola ? '🥤' : '')).join(' · ');
+      html += '<div class="bnext">다음 손님: ' + nexts + '</div>';
+    }
+    return html;
+  }
+  function queueSig() {
+    return G.queue.map(q => q.id + (q.fries ? 'f' : '') + (q.cola ? 'c' : '')).join(',');
+  }
+  function refreshBubbles() {
+    const b = BUB[0];
+    const o = G.queue[0];
+    if (!o) { b.key = null; b.bar = null; if (b.el) { if (b.el.style.display !== 'none') b.el.style.display = 'none'; } return; }
+    const key = o.id + '|' + queueSig();
+    if (b.key !== key) {
+      b.key = key;
+      b.el.style.display = '';
+      b.el.innerHTML = bubbleHTML(o);
+      b.bar = b.el.querySelector('.bpat i');
+      b.w = b.el.offsetWidth; b.h = b.el.offsetHeight;
+    }
+  }
+
+  /* ============================================================
+     GAME LOGIC
+     ============================================================ */
+  const custObjs = new Map();
+
+  function activeOrder() { return G.queue[0] || null; }
+  function recipeOf(o) { return MENUS[o.menu].recipe; }
+  function grillActiveCount() { return 2 + (G.up.grillSlots ? 2 : 0); }
+  function fryActiveCount() { return 1 + (G.up.frySlots ? 1 : 0); }
+
+  function genOrder() {
+    const pool = ['classic'];
+    if (G.up.menuBacon) pool.push('bacon');
+    if (G.up.menuDouble) pool.push('double');
+    let menu = 'classic';
+    if (pool.length > 1 && Math.random() > 0.5) menu = pool[1 + Math.floor(Math.random() * (pool.length - 1))];
+    const bias = Math.min(0.22, (G.day - 1) * 0.04);
+    const wantFries = Math.random() < 0.58 + bias;
+    const wantCola = G.up.menuCola ? Math.random() < 0.46 + bias : false;
+    const total = MENUS[menu].price + (wantFries ? FRIES.price : 0) + (wantCola ? COLA.price : 0);
+    const maxPat = Math.max(30, 48 - (G.day - 1) * 2);
+    return { id: ++G.orderSeq, menu: menu, fries: wantFries, cola: wantCola, total: total, pat: maxPat, maxPat: maxPat, state: 'wait', face: randomLook(), obj: null };
+  }
+
+  function spawnCustomer() {
+    if (G.queue.length >= CFG.maxQueue) return;
+    const o = genOrder();
+    const idx = G.queue.length;
+    const g = makePerson(o.face);
+    const px = K.custPos[idx][0] + 1.6, pz = K.custPos[idx][1] - 0.5;
+    g.position.set(px, 0, pz);
+    g.scale.setScalar(0.01);
+    scene.add(g);
+    const c = { order: o, group: g, state: 'wait', t: 0, anim: 0, seed: Math.random() * 6, leaveT: 0 };
+    o.obj = c;
+    custObjs.set(o.id, c);
+    G.queue.push(o);
+    refreshBubbles();
+    sfx('bell');
+  }
+
+  function timeoutCustomer(idx) {
+    const o = G.queue[idx]; if (!o) return;
+    G.queue.splice(idx, 1);
+    G.combo = 0;
+    G.statsDay.missed++;
+    const c = custObjs.get(o.id);
+    if (c) { c.state = 'angry'; c.anim = 0; c.leaveT = 0.9; floatTextWorld(c.group.position.x, 2.0, c.group.position.z, '😡 놓쳤다!', 'bad'); }
+    sfx('bad');
+    toast('손님이 화나서 가버렸어요… COMBO 초기화!');
+    refreshBubbles();
+    if (idx === 0) onFrontChanged();
+  }
+
+  function onFrontChanged() {
+    G.staffT.assemble = 0;
+    G.staffT.serve = 0;
+    if (G.cola.pouring) G.cola.pouring = false;
+    if (G.board.stack.length) {
+      clearBoard(false);
+      toast('주문이 바뀌어 보드를 비웠어요 🧽');
+    }
+    const o = activeOrder();
+    if (o && G.tray.burger && G.tray.burger.menu !== o.menu) {
+      toast('트레이 버거가 새 주문과 달라요 — 🧹로 비우세요');
+    }
+    refreshBubbles();
+    updateRecipeStrip();
+  }
+
+  /* ---------- patty / grill ---------- */
+  function tickPatty(slot, i, dt) {
+    const p = slot.patty; if (!p || p.phase === 'burnt') return;
+    const byStaff = p.by === 'staff' && G.staff.grill.hired;
+    if (byStaff) {
+      const lv = G.staff.grill.lv;
+      const sideTime = 2.65 - 0.3 * (lv - 1);
+      p.p += dt / sideTime;
+      if (p.phase === 'A') {
+        if (p.p >= 0.72) { p.phase = 'B'; p.perfA = true; p.p = 0; bounceStaff('grill'); }
+      } else if (p.phase === 'B') {
+        if (p.p >= 0.72) {
+          if (G.plate.length < CFG.maxPlate) {
+            G.plate.push({ quality: 'perfect' });
+            slot.patty = null;
+            bounceStaff('grill');
+            flashFloat(K.grillX[i], 1.15, K.grillZ, '+패티', 'perfect');
+          } else p.p = 0.72;
+        }
+      }
+    } else {
+      const sideTime = CFG.cookSide * CFG.grillSpeedMul[G.up.grillSpeed];
+      p.p += dt / sideTime;
+      if (p.p >= CFG.burnAt) {
+        p.phase = 'burnt'; p.p = 1; p.burnt = true;
+        sfx('burn');
+        toast('탄 패티가 생겼어요! 탭해서 버리세요 🔥');
+      }
+    }
+  }
+
+  function tapGrill(i) {
+    if (isPaused()) return;
+    if (i >= grillActiveCount()) { toast('잠긴 칸이에요 — 상점에서 그릴 칸을 확장하세요!'); sfx('bad'); return; }
+    const slot = G.grill.slots[i], p = slot.patty;
+    if (!p) {
+      slot.patty = { phase: 'A', p: 0, perfA: false, by: 'player' };
+      sfx('frystart');
+      spawnSmoke(K.grillX[i], 1.14, K.grillZ, 0.09);
+      return;
+    }
+    if (p.phase === 'burnt') {
+      slot.patty = null;
+      sfx('trash');
+      for (let k = 0; k < 3; k++) spawnSmoke(K.grillX[i], 1.1 + k * 0.08, K.grillZ, 0.11);
+      toast('탄 패티를 버렸어요 🗑');
+      return;
+    }
+    if (p.phase === 'A') {
+      if (p.p < CFG.flipMin) { toast('아직 앞면이 안 익었어요! 조금만 더 🔥'); sfx('bad'); return; }
+      const perfect = p.p >= CFG.flipWin[0] && p.p <= CFG.flipWin[1];
+      p.phase = 'B'; p.p = 0; p.perfA = perfect; p.by = 'player';
+      if (perfect) { sfx('perfect'); flashFloat(K.grillX[i], 1.15, K.grillZ, '완벽 뒤집기!', 'perfect'); }
+      else { sfx('flip'); }
+      spawnSmoke(K.grillX[i], 1.14, K.grillZ, 0.09);
+      return;
+    }
+    if (p.phase === 'B') {
+      if (p.p < CFG.plateMin) { toast('아직 뒷면이 덜 익었어요! 조금만 더 🔥'); sfx('bad'); return; }
+      if (G.plate.length >= CFG.maxPlate) { toast('웜 플레이트가 가득 찼어요!'); sfx('bad'); return; }
+      const perfect = p.perfA && p.p >= CFG.plateWin[0] && p.p <= CFG.plateWin[1];
+      G.plate.push({ quality: perfect ? 'perfect' : 'good' });
+      slot.patty = null;
+      if (perfect) { sfx('perfect'); flashFloat(K.grillX[i], 1.15, K.grillZ, '완벽 패티!', 'perfect'); }
+      else { sfx('plate'); flashFloat(K.grillX[i], 1.15, K.grillZ, '+패티', ''); }
+      spawnSmoke(K.grillX[i], 1.14, K.grillZ, 0.09);
+    }
+  }
+
+  /* ---------- fryer ---------- */
+  function tickBasket(bk, i, dt) {
+    if (bk.st !== 'frying') return;
+    const byStaff = bk.by === 'staff' && G.staff.fry.hired;
+    if (byStaff) {
+      const lv = G.staff.fry.lv;
+      bk.p += dt / (2.35 - 0.25 * (lv - 1));
+      if (bk.p >= 0.8) {
+        if (G.tray.fries < 2) { addTrayFries(true); bk.st = 'empty'; bk.p = 0; bounceStaff('fry'); }
+        else bk.p = 0.8;
+      }
+    } else {
+      bk.p += dt / (CFG.fryTime * CFG.frySpeedMul[G.up.frySpeed]);
+      if (bk.p >= CFG.fryBurnAt) {
+        bk.st = 'burnt'; bk.p = 1;
+        sfx('burn');
+        toast('탄 감튀가 생겼어요! 탭해서 버리세요 🔥');
+      }
+    }
+  }
+
+  function tapFry(i) {
+    if (isPaused()) return;
+    if (i >= fryActiveCount()) { toast('잠긴 바구니예요 — 상점에서 바구니를 확장하세요!'); sfx('bad'); return; }
+    const bk = G.fry.baskets[i];
+    if (bk.st === 'empty') {
+      bk.st = 'frying'; bk.p = 0; bk.by = 'player'; bk.perf = false;
+      sfx('frystart');
+      return;
+    }
+    if (bk.st === 'burnt') {
+      bk.st = 'empty'; bk.p = 0;
+      sfx('trash');
+      for (let k = 0; k < 3; k++) spawnSmoke(K.fryX[i], 1.12 + k * 0.08, K.fryZ, 0.11);
+      toast('탄 감튀를 버렸어요 🗑');
+      return;
+    }
+    if (bk.st === 'frying') {
+      if (bk.p < CFG.fryMin) { toast('아직 덜 튀겨졌어요! 조금만 더 ♨️'); sfx('bad'); return; }
+      if (G.tray.fries >= 2) { toast('감튀가 이미 트레이에 가득해요!'); sfx('bad'); return; }
+      const perfect = bk.p >= CFG.fryWin[0] && bk.p <= CFG.fryWin[1];
+      addTrayFries(perfect);
+      bk.st = 'empty'; bk.p = 0;
+      if (perfect) { sfx('perfect'); flashFloat(K.fryX[i], 1.2, K.fryZ, '바삭 완벽!', 'perfect'); }
+      else sfx('frylift');
+    }
+  }
+  function addTrayFries(perfect) {
+    G.tray.fries++;
+    if (perfect) G.tray.fryPerfect = true;
+    const g = makeCarton();
+    const i = V.cartons.length;
+    g.position.set(K.trayFries[0], 0.955, K.trayFries[1] - i * 0.045);
+    g.scale.setScalar(0.01);
+    scene.add(g);
+    V.cartons.push(g);
+    flyTo(g, new THREE.Vector3(K.trayFries[0], 0.955, K.trayFries[1] - i * 0.045), 0.3, null, 1);
+  }
+
+  /* ---------- cola ---------- */
+  function tapCola() {
+    if (isPaused()) return;
+    if (!G.up.menuCola) { toast('상점에서 콜라 판매를 해금하세요!'); sfx('bad'); return; }
+    const o = activeOrder();
+    if (!o) { toast('기다리는 손님이 없어요'); sfx('bad'); return; }
+    if (!o.cola) { toast('이번 주문에는 콜라가 없어요'); sfx('bad'); return; }
+    if (G.tray.cola >= 1) { toast('콜라가 이미 트레이에 있어요'); sfx('bad'); return; }
+    if (G.cola.pouring) return;
+    G.cola.pouring = true; G.cola.p = 0; G.cola.by = 'player'; G.cola.time = CFG.colaTime;
+    sfx('fizz');
+  }
+  function startColaByStaff() {
+    G.cola.pouring = true; G.cola.p = 0; G.cola.by = 'staff';
+    G.cola.time = Math.max(0.55, CFG.colaTime * (1 - 0.09 * (G.staff.counter.lv - 1)));
+  }
+  function finishCola() {
+    G.cola.pouring = false; G.cola.p = 0;
+    if (G.tray.cola < 2) {
+      G.tray.cola++;
+      const g = makeTrayCola();
+      g.position.set(K.trayCola[0], 0.955, K.trayCola[1]);
+      g.scale.setScalar(0.01);
+      scene.add(g);
+      V.trayCola = g;
+      flyTo(g, new THREE.Vector3(K.trayCola[0], 0.955, K.trayCola[1]), 0.28, null, 1);
+    }
+    sfx('fizz');
+    bounceStaff('counter');
+  }
+
+  /* ---------- assembly ---------- */
+  function placeIng(ing, by) {
+    const o = activeOrder();
+    if (!o) { if (by === 'player') { toast('기다리는 손님이 없어요'); sfx('bad'); } return false; }
+    if (G.tray.burger) { if (by === 'player') { toast('트레이에 버거가 이미 있어요! 서빙하거나 🧹로 비우세요'); sfx('bad'); } return false; }
+    const rec = recipeOf(o);
+    const stack = G.board.stack;
+    if (stack.length >= rec.length) return false;
+    const expected = rec[stack.length];
+    const bdef = K.bins.find(b => b.ing === ing);
+    if (bdef && bdef.lock && !G.up[bdef.lock]) {
+      if (by === 'player') { toast(INGS[ing].name + '은(는) 상점에서 메뉴를 해금해야 써요!'); sfx('bad'); shakeEl(BIN_EL[ing]); }
+      return false;
+    }
+    if (ing !== expected) {
+      if (by === 'player') {
+        toast('레시피와 달라요! 다음은 ' + INGS[expected].emoji + ' ' + INGS[expected].name);
+        sfx('bad'); shakeEl(BIN_EL[ing]);
+      }
+      return false;
+    }
+    if (ing === 'patty') {
+      if (!G.plate.length) {
+        if (by === 'player') { toast('웜 플레이트에 구운 패티가 없어요! 그릴에서 구워 주세요 🔥'); sfx('bad'); pulseTab('grill'); }
+        return false;
+      }
+      const pt = G.plate.shift();
+      stack.push({ ing: 'patty', q: pt.quality });
+    } else {
+      stack.push({ ing: ing });
+    }
+    const idx = stack.length - 1;
+    addLayerVisual(ing, idx, stack[idx].q);
+    sfx('stack');
+    if (stack.length === rec.length) completeBurger(o);
+    updateRecipeStrip();
+    return true;
+  }
+
+  function completeBurger(o) {
+    const anyPerfect = G.board.stack.some(s => s.ing === 'patty' && s.q === 'perfect');
+    G.tray.burger = { menu: o.menu, quality: anyPerfect ? 'perfect' : 'good' };
+    G.board.stack = [];
+    const g = boardGroup;
+    resetBoardGroup();
+    const to = new THREE.Vector3(K.trayBurger[0], 0.955, K.trayBurger[1]);
+    flyTo(g, to, 0.34, () => { g.scale.setScalar(0.86); V.trayBurger = g; }, 0.86);
+    sfx('complete');
+    toast('🍔 ' + MENUS[o.menu].name + ' 완성! 트레이로 갑니다');
+    updateRecipeStrip();
+  }
+
+  function undoBoard() {
+    if (isPaused()) return;
+    const st = G.board.stack;
+    if (!st.length) { toast('되돌릴 재료가 없어요'); return; }
+    const last = st.pop();
+    if (last.ing === 'patty' && G.plate.length < CFG.maxPlate) G.plate.unshift({ quality: last.q });
+    rebuildBoardVisual();
+    sfx('click');
+    updateRecipeStrip();
+  }
+  function clearBoard(byPlayer) {
+    if (!G.board.stack.length) { if (byPlayer) toast('보드가 이미 비어 있어요'); return; }
+    let back = 0;
+    for (const s of G.board.stack) {
+      if (s.ing === 'patty' && G.plate.length < CFG.maxPlate) { G.plate.push({ quality: s.q }); back++; }
+    }
+    G.board.stack = [];
+    rebuildBoardVisual();
+    if (byPlayer) { toast(back ? '🧽 보드를 비웠어요 (패티는 접시로)' : '🧽 보드를 비웠어요'); sfx('trash'); }
+    updateRecipeStrip();
+  }
+
+  /* ---------- tray & serving ---------- */
+  function canServeOrder(o) {
+    const t = G.tray;
+    if (!t.burger) return false;
+    if (t.burger.menu !== o.menu) return false;
+    if (o.fries && t.fries < 1) return false;
+    if (o.cola && t.cola < 1) return false;
+    return true;
+  }
+  function trayEmpty() { const t = G.tray; return !t.burger && !t.fries && !t.cola; }
+
+  function removeObjFromScene(obj) { if (obj && obj.parent) obj.parent.remove(obj); }
+  function clearTrayVisualsNow() {
+    if (V.trayBurger) { removeObjFromScene(V.trayBurger); V.trayBurger = null; }
+    for (const c of V.cartons) removeObjFromScene(c);
+    V.cartons = [];
+    if (V.trayCola) { removeObjFromScene(V.trayCola); V.trayCola = null; }
+  }
+  function flyTrayAwayTo(tp, cb) {
+    const items = [];
+    if (V.trayBurger) { items.push(V.trayBurger); V.trayBurger = null; }
+    for (const c of V.cartons) items.push(c);
+    V.cartons = [];
+    if (V.trayCola) { items.push(V.trayCola); V.trayCola = null; }
+    for (const it of items) {
+      flyTo(it, new THREE.Vector3(tp.x, tp.y + 0.1, tp.z), 0.34, () => { removeObjFromScene(it); if (cb) cb(); }, 0.2);
+    }
+  }
+  function trashTray() {
+    if (isPaused()) return;
+    if (trayEmpty()) { toast('트레이가 이미 비어 있어요'); return; }
+    G.tray = { burger: null, fries: 0, cola: 0, fryPerfect: false };
+    const up = new THREE.Vector3(K.trayX, 1.6, K.trayZ);
+    flyTrayAwayTo(up, null);
+    sfx('trash');
+    toast('🧹 트레이를 비웠어요');
+  }
+
+  function doServe(by) {
+    const o = G.queue[0];
+    if (!o) { if (by === 'player') { toast('기다리는 손님이 없어요'); sfx('bad'); } return false; }
+    const t = G.tray;
+    if (!t.burger) { if (by === 'player') { toast('트레이에 버거가 없어요! 🍔'); sfx('bad'); } return false; }
+    if (t.burger.menu !== o.menu) {
+      if (by === 'player') { toast('주문과 다른 버거예요! (' + MENUS[o.menu].name + ' 주문)'); sfx('bad'); }
+      return false;
+    }
+    if (o.fries && t.fries < 1) { if (by === 'player') { toast('감튀가 빠졌어요! 🍟'); sfx('bad'); } return false; }
+    if (o.cola && t.cola < 1) { if (by === 'player') { toast('콜라가 빠졌어요! 🥤'); sfx('bad'); } return false; }
+
+    // reward
+    const base = o.total;
+    const mult = 1 + Math.min(G.combo, 20) * 0.04;
+    let tip = Math.round(base * 0.05 * mult);
+    const perfectBurger = t.burger.quality === 'perfect';
+    if (perfectBurger) tip += 400;
+    if (t.fryPerfect) tip += 200;
+    const fast = o.pat > o.maxPat * 0.5;
+    if (fast) tip += 200;
+    G.combo++;
+    if (G.combo > G.bestCombo) G.bestCombo = G.combo;
+    G.cash += base + tip;
+    G.statsDay.served++; G.statsDay.rev += base; G.statsDay.tip += tip;
+    G.totalServed++;
+
+    const c = custObjs.get(o.id);
+    const cp = c ? c.group.position : new THREE.Vector3(0.35, 0, -2.05);
+    flyTrayAwayTo(cp, null);
+    G.tray = { burger: null, fries: 0, cola: 0, fryPerfect: false };
+    G.queue.shift();
+    if (c) { c.state = 'happy'; c.anim = 0; c.leaveT = 1.0; }
+    floatTextWorld(cp.x, 1.85, cp.z, '+' + fmtW(base + tip), 'gold');
+    floatTextWorld(cp.x, 1.68, cp.z, '팁 +' + fmtW(tip) + (perfectBurger ? ' · 완벽버거' : ''), 'tip');
+    sfx('cash');
+    if (by === 'player') { const p = EL.pillCombo; p.classList.add('pop'); setTimeout(() => p.classList.remove('pop'), 160); }
+    refreshBubbles();
+    onFrontChanged();
+    save();
+    return true;
+  }
+
+  /* ---------- staff ---------- */
+  function bounceStaff(role) { const c = V.staff[role]; if (c) c.workT = 0.35; }
+  function staffCount() { return STAFF_ORDER.filter(r => G.staff[r].hired).length; }
+  function pattiesNeededForFront() {
+    const o = activeOrder(); if (!o) return 0;
+    if (G.tray.burger) return 0;
+    const rec = recipeOf(o);
+    const total = rec.filter(x => x === 'patty').length;
+    const stacked = G.board.stack.filter(s => s.ing === 'patty').length;
+    return Math.max(0, total - stacked);
+  }
+  function staffTick(dt) {
+    /* grill staff: drop patties */
+    if (G.staff.grill.hired) {
+      const nG = grillActiveCount();
+      let cooking = 0;
+      for (let i = 0; i < nG; i++) if (G.grill.slots[i].patty) cooking++;
+      const need = pattiesNeededForFront();
+      const wantTotal = Math.min(3, need + 1);
+      if (need > 0 && G.plate.length + cooking < wantTotal) {
+        for (let i = 0; i < nG; i++) {
+          if (!G.grill.slots[i].patty) {
+            G.grill.slots[i].patty = { phase: 'A', p: 0, perfA: false, by: 'staff' };
+            bounceStaff('grill');
+            break;
+          }
+        }
+      }
+    }
+    /* fry staff */
+    if (G.staff.fry.hired) {
+      const o = activeOrder();
+      const wantFries = o && o.fries && G.tray.fries === 0;
+      if (wantFries) {
+        const nF = fryActiveCount();
+        let anyFrying = false;
+        for (let i = 0; i < nF; i++) if (G.fry.baskets[i].st === 'frying') anyFrying = true;
+        if (!anyFrying) {
+          for (let i = 0; i < nF; i++) {
+            if (G.fry.baskets[i].st === 'empty') { G.fry.baskets[i] = { st: 'frying', p: 0, by: 'staff', perf: false }; bounceStaff('fry'); break; }
+          }
+        }
+      }
+    }
+    /* assemble staff */
+    if (G.staff.assemble.hired) {
+      const o = activeOrder();
+      if (o && !G.tray.burger) {
+        const rec = recipeOf(o);
+        const stack = G.board.stack;
+        if (stack.length < rec.length) {
+          const next = rec[stack.length];
+          const blocked = (next === 'patty' && G.plate.length === 0);
+          if (!blocked) {
+            const step = 0.72 - 0.075 * (G.staff.assemble.lv - 1);
+            G.staffT.assemble += dt;
+            if (G.staffT.assemble >= step) {
+              G.staffT.assemble = 0;
+              if (placeIng(next, 'staff')) bounceStaff('assemble');
+            }
+          }
+        }
+      }
+    }
+    /* counter staff: cola + serve */
+    if (G.staff.counter.hired) {
+      const o = activeOrder();
+      if (o) {
+        if (G.up.menuCola && o.cola && G.tray.cola === 0 && !G.cola.pouring && G.tray.burger) {
+          startColaByStaff(); bounceStaff('counter');
+        }
+        if (canServeOrder(o)) {
+          G.staffT.serve += dt;
+          const delay = 0.55 - 0.06 * (G.staff.counter.lv - 1);
+          if (G.staffT.serve >= delay) { G.staffT.serve = 0; if (doServe('staff')) bounceStaff('counter'); }
+        } else G.staffT.serve = 0;
+      }
+    }
+  }
+
+  function spawnStaffModel(role) {
+    if (V.staff[role]) return;
+    const g = makePerson(STAFF_LOOK[role]);
+    const pos = K.staffPos[role];
+    g.position.set(pos[0], 0, pos[1]);
+    g.rotation.y = 0;
+    g.scale.setScalar(0.01);
+    scene.add(g);
+    const c = { group: g, t: Math.random() * 5, workT: 0, pop: 0 };
+    V.staff[role] = c;
+  }
+  function updateStaffVisual(dt) {
+    const chipEls = { grill: EL.chipGrill, fry: EL.chipFry, assemble: EL.chipAssemble, counter: EL.chipCounter };
+    for (const role of STAFF_ORDER) {
+      const c = V.staff[role];
+      const chip = chipEls[role];
+      const hired = G.staff[role].hired;
+      if (!c) { if (chip) { chip.classList.add('hidden'); chip._show = false; } continue; }
+      c.t += dt; c.workT = Math.max(0, c.workT - dt);
+      c.pop = Math.min(1, c.pop + dt * 4.5);
+      const s = 0.9 * (0.01 + 0.99 * c.pop);
+      c.group.scale.setScalar(s);
+      const idle = Math.sin(c.t * 2.2) * 0.012;
+      const work = c.workT > 0 ? Math.abs(Math.sin(c.t * 14)) * 0.045 : 0;
+      c.group.position.y = idle + work;
+      c.group.rotation.y = Math.sin(c.t * 1.1) * 0.05;
+      if (chip) {
+        const showChip = !!(hired && G.started);
+        if (chip._show !== showChip) { chip._show = showChip; chip.classList.toggle('hidden', !showChip); }
+        if (showChip) {
+          const txt = STAFF[role].name.replace(' 알바', '') + ' Lv.' + G.staff[role].lv;
+          if (chip._t !== txt) { chip._t = txt; chip.querySelector('span').textContent = txt; chip._ref.w = chip.offsetWidth; chip._ref.h = chip.offsetHeight; }
+          if (!chip._ref.w) { chip._ref.w = chip.offsetWidth; chip._ref.h = chip.offsetHeight; }
+        }
+      }
+    }
+  }
+
+  /* ---------- day cycle ---------- */
+  function resetDayState() {
+    G.dayClock = 0; G.combo = 0; G.spawnT = 1.3;
+    for (const o of G.queue) { const c = custObjs.get(o.id); if (c) removeObjFromScene(c.group); }
+    custObjs.clear(); G.queue = [];
+    G.tray = { burger: null, fries: 0, cola: 0, fryPerfect: false };
+    G.board = { stack: [] };
+    G.grill = { slots: [0, 1, 2, 3].map(() => ({ patty: null })) };
+    G.plate = [];
+    G.fry = { baskets: [0, 1].map(() => ({ st: 'empty', p: 0, by: 'player', perf: false })) };
+    G.cola = { pouring: false, p: 0, by: 'player', time: 1 };
+    G.staffT = { assemble: 0, serve: 0 };
+    G.statsDay = { served: 0, missed: 0, rev: 0, tip: 0 };
+    clearTrayVisualsNow();
+    rebuildBoardVisual();
+    refreshBubbles();
+    updateRecipeStrip(true);
+  }
+
+  function beginDay() {
+    resetDayState();
+    G.running = true;
+    G.paused = false;
+    EL.pauseOverlay.classList.add('hidden');
+    applyUnlocksVisual();
+    save();
+    toast('DAY ' + G.day + ' 영업 시작! 🍔');
+    sfx('bell');
+  }
+
+  function endDay(manual) {
+    if (!G.running) return;
+    G.running = false;
+    for (const o of G.queue) { const c = custObjs.get(o.id); if (c) removeObjFromScene(c.group); }
+    custObjs.clear(); G.queue = [];
+    G.grill = { slots: [0, 1, 2, 3].map(() => ({ patty: null })) };
+    G.fry = { baskets: [0, 1].map(() => ({ st: 'empty', p: 0, by: 'player', perf: false })) };
+    G.plate = [];
+    G.cola.pouring = false;
+    clearTrayVisualsNow();
+    G.tray = { burger: null, fries: 0, cola: 0, fryPerfect: false };
+    G.board.stack = [];
+    rebuildBoardVisual();
+    refreshBubbles();
+    updateRecipeStrip(true);
+
+    const wageList = []; let wage = 0;
+    for (const role of STAFF_ORDER) {
+      const st = G.staff[role];
+      if (st.hired) { const w = wageOf(role, st.lv); wageList.push({ role: role, name: STAFF[role].name, lv: st.lv, wage: w }); wage += w; }
+    }
+    const rev = G.statsDay.rev, tip = G.statsDay.tip;
+    const before = G.cash;
+    const short = before < wage;
+    G.cash = Math.max(0, before - wage);
+    if (rev > G.bestDayRev) G.bestDayRev = rev;
+    G.settle = { day: G.day, served: G.statsDay.served, missed: G.statsDay.missed, rev: rev, tip: tip, wage: wage, wageList: wageList, net: rev + tip - wage, cash: Math.round(G.cash), short: short };
+    save();
+    sfx('dayend');
+    showSettle();
+  }
+
+  function showSettle() {
+    const s = G.settle; if (!s) return;
+    EL.stDay.textContent = s.day;
+    EL.stServed.textContent = s.served + '명';
+    EL.stMissed.textContent = s.missed + '명';
+    EL.stRev.textContent = fmtW(s.rev);
+    EL.stTip.textContent = '+' + fmtW(s.tip);
+    EL.stWage.textContent = s.wage ? '-' + fmtW(s.wage) : '₩0';
+    EL.stWageList.innerHTML = s.wageList.length ? s.wageList.map(w => w.name + ' Lv.' + w.lv + ' · ' + fmtW(w.wage)).join(' &nbsp;·&nbsp; ') : '알바 없음 — 혼자 다 뛰었어요! 💪';
+    EL.stNet.textContent = fmtSigned(s.net);
+    EL.stNet.style.color = s.net < 0 ? '#a8341f' : '#1f7a33';
+    EL.stCash.textContent = fmtW(G.cash);
+    EL.stShort.classList.toggle('hidden', !s.short);
+    EL.settleModal.classList.remove('hidden');
+    G.settleOpen = true;
+  }
+
+  function updateRecipeStrip(force) {
+    const o = activeOrder();
+    if (!o || !G.started) {
+      if (force || ui.stripKey !== 'none') { ui.stripKey = 'none'; EL.recipeStrip.classList.add('hidden'); }
+      return;
+    }
+    const rec = recipeOf(o);
+    const burgerDone = !!(G.tray.burger && G.tray.burger.menu === o.menu);
+    const done = burgerDone ? rec.length : G.board.stack.length;
+    const key = o.id + '|' + done + '|' + rec.length + '|' + (burgerDone ? 'D' : 'B');
+    if (!force && ui.stripKey === key) return;
+    ui.stripKey = key;
+    EL.recipeStrip.classList.remove('hidden');
+    let chips = '';
+    for (let i = 0; i < rec.length; i++) {
+      const ing = rec[i];
+      const state = i < done ? 'done' : (i === done ? 'next' : 'todo');
+      let label = INGS[ing].emoji;
+      let extra = '';
+      if (state === 'done') label = '✓';
+      else if (state === 'next') extra = '<em>' + INGS[ing].name + '</em>';
+      chips += '<span class="rchip ' + state + '">' + label + extra + '</span>';
+    }
+    EL.rsWho.textContent = '🙋 ' + MENUS[o.menu].name;
+    EL.rsChips.innerHTML = chips;
+    EL.rsNext.textContent = burgerDone ? '✅ 버거 완성!' : (done < rec.length ? '다음: ' + INGS[rec[done]].name : '완성!');
+  }
+
+  /* ============================================================
+     HUD UPDATES
+     ============================================================ */
+  const ui = { day: null, cash: null, combo: null, stripKey: null, toastT: 0, alert: {} };
+  function clockStr() {
+    const totalMin = CFG.dayStartH * 60 + Math.floor(G.dayClock / CFG.dayLen * CFG.dayHours * 60);
+    const hh = Math.floor(totalMin / 60), mm = totalMin % 60;
+    return hh + ':' + String(mm).padStart(2, '0');
+  }
+
+  let toastTimer = 0;
+  function toast(msg) {
+    EL.toast.textContent = msg;
+    EL.toast.classList.add('on');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => EL.toast.classList.remove('on'), 1500);
+  }
+  function shakeEl(el) {
+    if (!el) return;
+    el.classList.remove('deny'); void el.offsetWidth; el.classList.add('deny');
+    setTimeout(() => el.classList.remove('deny'), 320);
+  }
+  function pulseTab(f) {
+    const t = TAB_EL[f]; if (!t) return;
+    t.classList.add('alert');
+    setTimeout(() => { t.classList.remove('alert'); }, 900);
+  }
+  function floatTextScreen(x, y, text, cls) {
+    const d = document.createElement('div');
+    d.className = 'floatTxt ' + (cls || '');
+    d.textContent = text;
+    d.style.left = x.toFixed(1) + 'px'; d.style.top = y.toFixed(1) + 'px';
+    EL.floats.appendChild(d);
+    setTimeout(() => { if (d.parentNode) d.parentNode.removeChild(d); }, 1200);
+  }
+  function floatTextWorld(x, y, z, text, cls) {
+    _v3.set(x, y, z).project(camera);
+    if (_v3.z > 1) return;
+    floatTextScreen((_v3.x * 0.5 + 0.5) * innerWidth, (-_v3.y * 0.5 + 0.5) * innerHeight, text, cls);
+  }
+  function flashFloat(x, y, z, text, cls) { floatTextWorld(x, y, z, text, cls); }
+
+  function updateHUD() {
+    // clock / day
+    const ds = 'DAY ' + G.day + ' · ' + clockStr();
+    if (ui.day !== ds) { ui.day = ds; EL.dayTxt.textContent = ds; }
+    EL.dayFill.style.width = clamp(G.dayClock / CFG.dayLen * 100, 0, 100).toFixed(1) + '%';
+    // cash
+    const cs = fmtW(G.cash);
+    if (ui.cash !== cs) { ui.cash = cs; EL.cashTxt.textContent = cs; }
+    // combo
+    if (ui.combo !== G.combo) {
+      ui.combo = G.combo;
+      EL.comboTxt.textContent = 'COMBO x' + G.combo;
+      EL.pillCombo.classList.toggle('hot', G.combo >= 2);
+    }
+    // bubbles patience
+    for (let i = 0; i < BUB.length; i++) {
+      const o = G.queue[i], b = BUB[i];
+      if (o && b.bar) {
+        const f = clamp(o.pat / o.maxPat, 0, 1);
+        b.bar.style.width = (f * 100).toFixed(0) + '%';
+        b.bar.style.background = f > 0.5 ? '#3fae58' : (f > 0.25 ? '#f2a13c' : '#e04a3a');
+      }
+    }
+    // recipe strip (cheap key check)
+    updateRecipeStrip(false);
+    // serve/tray trash/cola visuals
+    const o = activeOrder();
+    const ready = !!(o && canServeOrder(o));
+    EL.btnServe.classList.toggle('ready', ready);
+    EL.btnServe.classList.toggle('empty', !ready);
+    EL.btnTrayTrash.classList.toggle('hidden', !(G.started && !trayEmpty()));
+    const colaBtn = EL.btnCola;
+    const colaShow = !!(G.started && G.up.menuCola);
+    if (ui.colaShow !== colaShow) { ui.colaShow = colaShow; colaBtn.classList.toggle('hidden', !colaShow); }
+    if (colaShow) {
+      colaBtn.classList.toggle('pouring', G.cola.pouring);
+      colaBtn.style.setProperty('--p', (G.cola.pouring ? G.cola.p * 100 : 0).toFixed(0) + '%');
+    }
+    // warm-plate patty button
+    const plateBtn = V.plateBtnEl;
+    if (plateBtn) {
+      const n = G.plate.length;
+      if (EL.plateCnt._n !== n) { EL.plateCnt._n = n; EL.plateCnt.textContent = String(n); EL.plateCnt.style.display = n > 0 ? '' : 'none'; }
+      const wantPatty = !!(o && !G.tray.burger && G.board.stack.length < recipeOf(o).length && recipeOf(o)[G.board.stack.length] === 'patty');
+      plateBtn.classList.toggle('dim', n === 0);
+      plateBtn.classList.toggle('pulse', wantPatty && n > 0);
+      plateBtn.classList.toggle('deny', false);
+    }
+    // strip undo/clear
+    if (EL.btnUndo) {
+      const hasStack = G.board.stack.length > 0;
+      if (ui.hasStack !== hasStack) { ui.hasStack = hasStack; EL.btnUndo.classList.toggle('hidden', !hasStack); EL.btnBoardClear.classList.toggle('hidden', !hasStack); }
+    }
+    // bin lock visuals
+    for (const b of K.bins) {
+      if (b.lock) { const el = BIN_EL[b.ing]; const locked = !G.up[b.lock]; if (el && el._locked !== locked) { el._locked = locked; el.classList.toggle('locked', locked); el.querySelector('.bEmo').textContent = locked ? '🔒' : b.emoji; } }
+    }
+    // tab alerts
+    let aGrill = false, aFry = false, aAssemble = false, aServe = ready;
+    const nG = grillActiveCount(), nF = fryActiveCount();
+    for (let i = 0; i < nG; i++) {
+      const p = G.grill.slots[i].patty;
+      if (p && p.phase === 'A' && p.p >= CFG.flipWin[0] && p.p <= CFG.flipWin[1]) aGrill = true;
+      if (p && p.phase === 'B' && p.p >= CFG.plateWin[0] && p.p <= CFG.plateWin[1]) aGrill = true;
+    }
+    for (let i = 0; i < nF; i++) { const b = G.fry.baskets[i]; if (b.st === 'frying' && b.p >= CFG.fryWin[0] && b.p <= CFG.fryWin[1]) aFry = true; }
+    if (o && !G.tray.burger && G.board.stack.length < recipeOf(o).length) {
+      const next = recipeOf(o)[G.board.stack.length];
+      if (next !== 'patty' || G.plate.length > 0) aAssemble = true;
+    }
+    setTabAlert('grill', aGrill); setTabAlert('fry', aFry); setTabAlert('assemble', aAssemble); setTabAlert('serve', aServe);
+  }
+  function setTabAlert(f, on) {
+    if (ui.alert[f] === on) return;
+    ui.alert[f] = on;
+    const t = TAB_EL[f]; if (t) t.classList.toggle('alert', !!on);
+  }
+
+  function updateRingButtons() {
+    const nG = grillActiveCount(), nF = fryActiveCount();
+    for (let i = 0; i < 4; i++) {
+      const el = RING_GRILL[i], s = G.grill.slots[i], p = s.patty;
+      let cls = 'gslot ringbtn', lbl = '패티 굽기', prog = 0, rc = 'rgba(255,255,255,.55)';
+      if (i >= nG) { cls += ' locked'; lbl = '잠김'; }
+      else if (!p) { cls += ' empty'; }
+      else if (p.phase === 'burnt') { cls += ' burnt'; lbl = '버리기!'; prog = 1; rc = '#e04a3a'; }
+      else if (p.phase === 'A') {
+        prog = clamp(p.p, 0, 1);
+        if (p.p >= CFG.flipWin[0] && p.p <= CFG.flipWin[1]) { cls += ' perfect'; lbl = '뒤집기!'; rc = '#4ad06a'; }
+        else { lbl = '굽는 중'; rc = p.p > 1 ? '#e04a3a' : '#f2b63c'; }
+      } else {
+        prog = clamp(p.p, 0, 1);
+        if (p.p >= CFG.plateWin[0] && p.p <= CFG.plateWin[1]) { cls += ' perfect'; lbl = '접시로!'; rc = '#4ad06a'; }
+        else { lbl = p.p < CFG.plateMin ? '뒤집음' : '굽는 중'; rc = p.p > 1 ? '#e04a3a' : '#f2b63c'; }
+      }
+      if (el._cls !== cls) { el.className = cls; el._cls = cls; }
+      if (el._lbl !== lbl) { el.querySelector('.rlbl').textContent = lbl; el._lbl = lbl; }
+      el.style.setProperty('--p', prog.toFixed(3)); el.style.setProperty('--rc', rc);
+    }
+    for (let i = 0; i < 2; i++) {
+      const el = RING_FRY[i], bk = G.fry.baskets[i];
+      let cls = 'fbask ringbtn', lbl = '감튀 튀기기', prog = 0, rc = 'rgba(255,255,255,.55)';
+      if (i >= nF) { cls += ' locked'; lbl = '잠김'; }
+      else if (bk.st === 'empty') { cls += ' empty'; }
+      else if (bk.st === 'burnt') { cls += ' burnt'; lbl = '버리기!'; prog = 1; rc = '#e04a3a'; }
+      else {
+        prog = clamp(bk.p, 0, 1);
+        if (bk.p >= CFG.fryWin[0] && bk.p <= CFG.fryWin[1]) { cls += ' perfect'; lbl = '꺼내기!'; rc = '#4ad06a'; }
+        else { lbl = '튀기는 중'; rc = bk.p > 1 ? '#e04a3a' : '#f2b63c'; }
+      }
+      if (el._cls !== cls) { el.className = cls; el._cls = cls; }
+      if (el._lbl !== lbl) { el.querySelector('.rlbl').textContent = lbl; el._lbl = lbl; }
+      el.style.setProperty('--p', prog.toFixed(3)); el.style.setProperty('--rc', rc);
+    }
+  }
+
+  /* ============================================================
+     VISUAL SYNC (state → three)
+     ============================================================ */
+  const C_RAW = new THREE.Color(0xc96a55), C_MID = new THREE.Color(0x7a3e1c), C_DONE = new THREE.Color(0x5c2c12), C_BURNT = new THREE.Color(0x1a0f09);
+  const _col = new THREE.Color();
+  let smokeAcc = 0;
+
+  function applyUnlocksVisual() {
+    if (V.colaGrp) V.colaGrp.visible = !!G.up.menuCola;
+    if (V.baconLid) V.baconLid.visible = !G.up.menuBacon;
+    for (let i = 0; i < 2; i++) { if (V.baskets[i]) V.baskets[i].visible = i < fryActiveCount(); }
+  }
+
+  function updateVisuals(dt, paused) {
+    const gdt = paused ? 0 : dt;
+    smokeAcc -= gdt;
+
+    /* patties on the grill */
+    for (let i = 0; i < 4; i++) {
+      const mesh = V.pattyMeshes[i], p = G.grill.slots[i].patty;
+      if (i >= grillActiveCount() || !p) { mesh.visible = false; continue; }
+      mesh.visible = true;
+      if (p.phase === 'burnt') _col.copy(C_BURNT);
+      else if (p.p < 0.5) _col.copy(C_RAW).lerp(C_MID, p.p / 0.5);
+      else _col.copy(C_MID).lerp(C_DONE, clamp((p.p - 0.5) / 0.5, 0, 1));
+      mesh.material.color.copy(_col);
+      mesh.position.set(K.grillX[i], 0.992, K.grillZ);
+      const s = 1 + Math.sin(clockT * 8 + i) * 0.012;
+      mesh.scale.set(s, 1 - clamp(p.p, 0, 1) * 0.14, s);
+      if (!paused && p.phase !== 'burnt' && smokeAcc <= 0 && Math.random() < 0.3) spawnSmoke(K.grillX[i], 1.17, K.grillZ, rnd(0.055, 0.085));
+    }
+
+    /* cooked patties on warm plate */
+    for (let i = 0; i < 4; i++) {
+      const pm = V.plateMeshes[i];
+      pm.visible = i < G.plate.length;
+      if (pm.visible) pm.material.color.set(G.plate[i].quality === 'perfect' ? 0x9a5328 : 0x80441f);
+    }
+
+    /* fry baskets */
+    for (let i = 0; i < 2; i++) {
+      const bg = V.baskets[i], fg = V.basketFries[i], bk = G.fry.baskets[i];
+      const on = i < fryActiveCount();
+      bg.visible = on;
+      if (!on) continue;
+      fg.visible = bk.st !== 'empty';
+      if (fg.visible) {
+        let c = 0xf6e7b0;
+        if (bk.st === 'burnt') c = 0x4a301c;
+        else if (bk.p >= 0.5) c = new THREE.Color(0xf6e7b0).lerp(new THREE.Color(0xf2b63c), clamp((bk.p - 0.5) / 0.5, 0, 1)).getHex();
+        else c = new THREE.Color(0xf6e7b0).lerp(new THREE.Color(0xf5d372), bk.p / 0.5).getHex();
+        for (const f of fg.children) f.material.color.setHex(c);
+        bg.position.y = 1.012 + (bk.st === 'frying' ? Math.sin(clockT * 22 + i) * 0.008 : 0);
+        if (!paused && bk.st === 'frying' && smokeAcc <= 0 && Math.random() < 0.25) spawnSmoke(K.fryX[i], 1.14, K.fryZ, rnd(0.055, 0.085));
+      } else bg.position.y = 1.012;
+    }
+
+    /* cola */
+    if (V.colaPourCup) {
+      V.colaPourCup.visible = G.cola.pouring;
+      if (G.cola.pouring) V.colaPourCup.scale.y = 1;
+    }
+
+    /* board pop-in */
+    if (boardGroup) {
+      for (const ch of boardGroup.children) {
+        if (ch.userData.pop !== undefined && ch.userData.pop < 1) {
+          ch.userData.pop = Math.min(1, ch.userData.pop + gdt * 8 + (gdt === 0 ? 0 : 0.001));
+          const k = ch.userData.pop;
+          const sc = 1 + (1 - k) * 0.3;
+          ch.scale.set(sc, 1 + (1 - k) * 0.5, sc);
+        }
+      }
+    }
+
+    updateSmoke(dt, !paused);
+    updateCustomersVisual(dt);
+  }
+
+  function updateCustomersVisual(dt) {
+    for (const entry of Array.from(custObjs.entries())) {
+      const id = entry[0], c = entry[1];
+      const grp = c.group;
+      c.t += dt;
+      if (c.state === 'wait') {
+        const idx = G.queue.indexOf(c.order);
+        if (idx >= 0) {
+          const tx = K.custPos[idx][0], tz = K.custPos[idx][1];
+          const k = 1 - Math.exp(-dt * 6);
+          grp.position.x += (tx - grp.position.x) * k;
+          grp.position.z += (tz - grp.position.z) * k;
+          grp.position.y = Math.sin(c.t * 2.6 + c.seed) * 0.012;
+          grp.rotation.y = Math.sin(c.t * 1.2 + c.seed) * 0.06;
+          grp.rotation.z = 0;
+        }
+        if (grp.scale.x < 1) { const s = Math.min(1, grp.scale.x + dt * 4.2); grp.scale.setScalar(Math.max(0.01, s)); }
+      } else if (c.state === 'happy') {
+        c.anim += dt;
+        grp.position.y = Math.abs(Math.sin(c.anim * 9)) * 0.16 * Math.max(0, 1 - c.anim * 1.05);
+        grp.rotation.z = Math.sin(c.anim * 18) * 0.04;
+        if (c.anim >= 0.95) { c.state = 'leaving'; c.leaveT = 0; }
+      } else if (c.state === 'angry') {
+        c.anim += dt;
+        grp.rotation.z = Math.sin(c.anim * 28) * 0.07;
+        if (c.anim >= 0.85) { c.state = 'leaving'; c.leaveT = 0; }
+      } else if (c.state === 'leaving') {
+        c.leaveT += dt;
+        grp.position.x += dt * 1.5;
+        grp.rotation.z = 0;
+        const s = Math.max(0.001, 1 - c.leaveT * 1.7);
+        grp.scale.setScalar(s);
+        if (c.leaveT >= 0.62 || grp.position.x > 4.6) { removeObjFromScene(grp); custObjs.delete(id); }
+      }
+    }
+  }
+
+  /* ============================================================
+     SHOP UI
+     ============================================================ */
+  let shopTab = 'staff';
+  function openShop(fromSettle) {
+    G.shopOpen = true;
+    G.shopFromSettle = !!fromSettle;
+    if (!fromSettle) { EL.settleModal.classList.add('hidden'); G.settleOpen = false; }
+    else EL.settleModal.classList.add('hidden');
+    EL.shopModal.classList.remove('hidden');
+    renderShop();
+    sfx('click');
+  }
+  function closeShop() {
+    EL.shopModal.classList.add('hidden');
+    G.shopOpen = false;
+    sfx('click');
+    if (G.shopFromSettle) {
+      G.shopFromSettle = false;
+      EL.stCash.textContent = fmtW(G.cash);
+      EL.settleModal.classList.remove('hidden');
+      G.settleOpen = true;
+      renderShop();
+    }
+  }
+  function renderShop() {
+    EL.shopCash.textContent = fmtW(G.cash);
+    EL.shopTabStaff.classList.toggle('on', shopTab === 'staff');
+    EL.shopTabGear.classList.toggle('on', shopTab === 'gear');
+    const body = EL.shopBody;
+    if (shopTab === 'staff') {
+      let wageSum = 0;
+      for (const r of STAFF_ORDER) if (G.staff[r].hired) wageSum += wageOf(r, G.staff[r].lv);
+      let html = '<div class="wageNote"><span>오늘 알바 일당 합계 (하루 마감 때 빠져요)</span><b>' + (wageSum ? '-' + fmtW(wageSum) : '₩0') + '</b></div><div class="sGrid">';
+      for (const role of STAFF_ORDER) {
+        const def = STAFF[role], st = G.staff[role];
+        const hired = st.hired, lv = st.lv;
+        const nextCost = hired ? upCostOf(role, lv) : def.hire;
+        const can = G.cash >= nextCost;
+        html += '<div class="sCard' + (hired ? ' hired' : '') + '" data-role="' + role + '">' +
+          '<div class="sAva" style="--c:' + def.color + '">' + def.emoji + '</div>' +
+          '<div class="sInfo"><div class="sName">' + def.name + (hired ? ' <span class="lv">Lv.' + lv + '</span>' : '') + '</div>' +
+          '<div class="sDesc">' + def.desc + '</div>' +
+          '<div class="sMeta">' + (hired ? ('일당 ' + fmtW(wageOf(role, lv)) + ' · ' + (lv >= CFG.maxStaffLv ? '최고 레벨!' : '속도 ' + Math.round(100 / (1 - 0.09 * (lv - 1))) + '%')) : ('고용 ' + fmtW(def.hire) + ' · 일당 ' + fmtW(def.wage))) + '</div></div>' +
+          '<div class="sAct">' + (hired
+            ? (lv < CFG.maxStaffLv ? '<button class="buyBtn' + (can ? '' : ' no') + '" data-kind="staffUp" data-role="' + role + '">Lv.' + (lv + 1) + '<em>' + fmtW(nextCost) + '</em></button>' : '<span class="maxed">MAX</span>')
+            : '<button class="buyBtn' + (can ? '' : ' no') + '" data-kind="staffHire" data-role="' + role + '">고용<em>' + fmtW(def.hire) + '</em></button>') + '</div></div>';
+      }
+      html += '</div>';
+      body.innerHTML = html;
+    } else {
+      let html = '<div class="uList">';
+      for (const key of UP_KEYS) {
+        const def = UPS[key], lv = G.up[key] || 0, max = def.max;
+        const maxed = lv >= max;
+        const cost = maxed ? 0 : def.costs[lv];
+        const can = !maxed && G.cash >= cost;
+        html += '<div class="uRow' + (maxed ? ' done' : '') + '" data-up="' + key + '">' +
+          '<div class="uIco">' + def.emoji + '</div>' +
+          '<div class="uInfo"><div class="uName">' + def.name + ' <span>' + def.val(lv) + '</span></div><div class="uDesc">' + (maxed ? '최대 단계 완료!' : (lv + ' / ' + max + ' 단계')) + '</div></div>' +
+          '<div>' + (maxed ? '<span class="maxed">완료</span>' : '<button class="buyBtn' + (can ? '' : ' no') + '" data-kind="up" data-up="' + key + '">' + (key.indexOf('menu') === 0 ? '해금' : '강화') + '<em>' + fmtW(cost) + '</em></button>') + '</div></div>';
+      }
+      html += '</div>';
+      body.innerHTML = html;
+    }
+  }
+  function buyAction(kind, role, up) {
+    let cost = 0, ok = false, label = '';
+    if (kind === 'staffHire') {
+      cost = STAFF[role].hire;
+      if (G.staff[role].hired) return;
+      if (G.cash < cost) { sfx('bad'); toast('돈이 부족해요! 손님을 더 서빙해 보세요 💪'); return; }
+      G.cash -= cost; G.staff[role].hired = true; G.staff[role].lv = 1;
+      ok = true; label = STAFF[role].name + ' 고용 완료!';
+    } else if (kind === 'staffUp') {
+      const st = G.staff[role];
+      if (!st.hired || st.lv >= CFG.maxStaffLv) return;
+      cost = upCostOf(role, st.lv);
+      if (G.cash < cost) { sfx('bad'); toast('돈이 부족해요!'); return; }
+      G.cash -= cost; st.lv++;
+      ok = true; label = STAFF[role].name + ' Lv.' + st.lv + ' 승급!';
+    } else if (kind === 'up') {
+      const def = UPS[up], lv = G.up[up] || 0;
+      if (lv >= def.max) return;
+      cost = def.costs[lv];
+      if (G.cash < cost) { sfx('bad'); toast('돈이 부족해요!'); return; }
+      G.cash -= cost; G.up[up] = lv + 1;
+      ok = true; label = def.name + ' 완료!';
+    }
+    if (!ok) return;
+    if (kind === 'staffHire') spawnStaffModel(role);
+    applyUnlocksVisual();
+    save();
+    sfx(kind === 'staffUp' ? 'levelup' : 'buy');
+    toast('✅ ' + label);
+    renderShop();
+    updateHUD();
+  }
+
+  /* ============================================================
+     MEMO (불편·버그 메모)
+     ============================================================ */
+  const MEMO_KEY = 'burger_boss_memos_v1';
+  const MEMO_CATS = ['🎮 조작/UI', '🍔 조리/레시피', '🧑‍🍳 알바', '💰 상점/밸런스', '🐞 버그', '💡 아이디어'];
+  const MEMO = { open: false, cat: '🐞 버그', list: [], confirmClear: false };
+  let memoConfirmT = 0;
+  function memoLoad() {
+    try { const raw = localStorage.getItem(MEMO_KEY); const arr = raw ? JSON.parse(raw) : []; MEMO.list = Array.isArray(arr) ? arr.filter(x => x && typeof x.t === 'string') : []; }
+    catch (e) { MEMO.list = []; }
+  }
+  function memoSave() { try { localStorage.setItem(MEMO_KEY, JSON.stringify(MEMO.list)); } catch (e) { } }
+  function fmtStamp(ts) {
+    const d = new Date(ts), p = n => String(n).padStart(2, '0');
+    return p(d.getMonth() + 1) + '/' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+  function memoContext() {
+    const stationNames = { overview: '전체 화면', grill: '그릴', assemble: '조립', fry: '튀김', serve: '서빙' };
+    const hired = STAFF_ORDER.filter(r => G.staff[r].hired).map(r => STAFF[r].name.replace(' 알바', '') + ' Lv.' + G.staff[r].lv);
+    return {
+      stamp: 'DAY ' + G.day + ' · ' + clockStr(),
+      station: stationNames[camFocus] || '전체 화면',
+      cash: fmtW(G.cash),
+      combo: G.combo,
+      staff: hired.length ? hired.join(', ') : '없음',
+      served: G.statsDay ? G.statsDay.served : 0,
+      viewport: innerWidth + '×' + innerHeight + (document.body.classList.contains('portrait') ? ' (세로)' : ''),
+    };
+  }
+  function memoRenderCtx() {
+    const el = EL.memoCtx; if (!el) return;
+    const c = memoContext(); el.innerHTML = '';
+    const add = (txt, cls) => { const s = document.createElement('span'); if (cls) s.className = cls; s.textContent = txt; el.appendChild(s); };
+    add('🕓 ' + c.stamp, 'ctxMain');
+    add('🎥 ' + c.station);
+    add('💰 ' + c.cash);
+    add('⭐ x' + c.combo);
+    add('🧑‍🍳 ' + c.staff);
+    add('🍔 ' + c.served + '명');
+    add('📐 ' + c.viewport);
+  }
+  function memoRenderCats() {
+    const box = EL.memoCats; if (!box) return; box.innerHTML = '';
+    MEMO_CATS.forEach(c => {
+      const b = document.createElement('button'); b.type = 'button';
+      b.className = 'catChip' + (MEMO.cat === c ? ' on' : ''); b.textContent = c;
+      b.addEventListener('pointerdown', ev => { ev.preventDefault(); MEMO.cat = c; memoRenderCats(); sfx('click'); });
+      box.appendChild(b);
+    });
+  }
+  function memoRenderList() {
+    const box = EL.memoList; if (!box) return; box.innerHTML = '';
+    if (!MEMO.list.length) {
+      const e = document.createElement('div'); e.className = 'memoEmpty';
+      e.textContent = '아직 저장된 메모가 없어요.\n불편한 점이나 아이디어를 적어 보세요!';
+      box.appendChild(e); return;
+    }
+    MEMO.list.forEach((m, idx) => {
+      const it = document.createElement('div'); it.className = 'memoItem';
+      const hd = document.createElement('div'); hd.className = 'memoHd';
+      const cat = document.createElement('span'); cat.className = 'memoCat'; cat.textContent = m.cat || '🐞 버그';
+      const ts = document.createElement('span'); ts.className = 'memoTs'; ts.textContent = fmtStamp(m.ts);
+      const del = document.createElement('button'); del.type = 'button'; del.className = 'memoDel'; del.textContent = '삭제';
+      del.addEventListener('pointerdown', ev => { ev.preventDefault(); ev.stopPropagation(); memoDelete(idx); });
+      hd.append(cat, ts, del);
+      const meta = document.createElement('div'); meta.className = 'memoMeta';
+      meta.textContent = '🕓 ' + (m.stamp || '') + ' · 🎥 ' + (m.station || '') + ' · 💰 ' + (m.cash || '') + ' · ⭐ x' + (m.combo == null ? 0 : m.combo) + ' · 🧑‍🍳 ' + (m.staff || '') + ' · 🍔 ' + (m.served == null ? 0 : m.served) + '명 · 📐 ' + (m.viewport || '');
+      const tx = document.createElement('div'); tx.className = 'memoText'; tx.textContent = m.t;
+      it.append(hd, meta, tx); box.appendChild(it);
+    });
+  }
+  function updateMemoBadge() {
+    const b = EL.memoBadge; if (!b) return;
+    const n = MEMO.list.length;
+    b.textContent = n > 99 ? '99+' : String(n);
+    b.classList.toggle('hidden', n === 0);
+    EL.memoCount.textContent = n + '건';
+    EL.memoCopy.disabled = n === 0; EL.memoClear.disabled = n === 0;
+  }
+  function memoRenderConfirm() { EL.memoConfirm.classList.toggle('hidden', !MEMO.confirmClear); }
+  function memoCancelClear() { MEMO.confirmClear = false; clearTimeout(memoConfirmT); memoRenderConfirm(); }
+  function memoFitVV() {
+    const wrap = EL.memoWrap, vv = window.visualViewport;
+    if (!wrap || !vv) return;
+    wrap.style.top = Math.round(vv.offsetTop) + 'px';
+    wrap.style.height = Math.round(vv.height) + 'px';
+    wrap.style.bottom = 'auto';
+  }
+  function memoResetVV() { const w = EL.memoWrap; if (w) { w.style.top = ''; w.style.height = ''; w.style.bottom = ''; } }
+  function openMemo() {
+    MEMO.open = true; G.memoOpen = true; MEMO.confirmClear = false; clearTimeout(memoConfirmT);
+    EL.memoHint.textContent = '';
+    EL.memoText.value = '';
+    EL.memoCopyBox.classList.add('hidden');
+    memoRenderCtx(); memoRenderCats(); memoRenderList(); memoRenderConfirm(); updateMemoBadge();
+    EL.memoWrap.classList.remove('hidden');
+    memoFitVV();
+    sfx('click');
+  }
+  function closeMemo() {
+    if (!MEMO.open) return;
+    MEMO.open = false; G.memoOpen = false; MEMO.confirmClear = false; clearTimeout(memoConfirmT);
+    const ae = document.activeElement; if (ae && (ae.tagName === 'TEXTAREA' || ae.tagName === 'INPUT')) ae.blur();
+    EL.memoWrap.classList.add('hidden');
+    memoResetVV();
+    sfx('click');
+  }
+  function memoAdd() {
+    const ta = EL.memoText, hint = EL.memoHint, txt = ta.value.trim();
+    if (!txt) {
+      hint.textContent = '메모 내용을 먼저 적어 주세요 ✍️'; sfx('bad');
+      ta.classList.remove('shake'); void ta.offsetWidth; ta.classList.add('shake');
+      setTimeout(() => ta.classList.remove('shake'), 350);
+      return;
+    }
+    hint.textContent = '';
+    const c = memoContext();
+    const m = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), cat: MEMO.cat, t: txt, ts: Date.now(), stamp: c.stamp, station: c.station, cash: c.cash, combo: c.combo, staff: c.staff, served: c.served, viewport: c.viewport };
+    MEMO.list.unshift(m); memoSave();
+    ta.value = ''; MEMO.confirmClear = false; clearTimeout(memoConfirmT);
+    memoRenderCtx(); memoRenderList(); memoRenderConfirm(); updateMemoBadge();
+    toast('메모 저장됨 📝'); sfx('click');
+  }
+  function memoDelete(idx) {
+    if (idx < 0 || idx >= MEMO.list.length) return;
+    MEMO.list.splice(idx, 1); memoSave();
+    memoRenderList(); updateMemoBadge(); toast('메모 삭제됨'); sfx('click');
+  }
+  function memoFormatAll() {
+    const n = MEMO.list.length; if (!n) return '';
+    const lines = ['[수제버거 사장님 불편·버그 메모 ' + n + '건]'];
+    MEMO.list.forEach((m, i) => {
+      lines.push('');
+      lines.push((i + 1) + '. ' + (m.cat || '🐞 버그') + ' · ' + fmtStamp(m.ts) + ' · ' + (m.stamp || ''));
+      lines.push('   🎥 ' + (m.station || '') + ' · 💰 ' + (m.cash || '') + ' · ⭐ x' + (m.combo == null ? 0 : m.combo) + ' · 🧑‍🍳 ' + (m.staff || '') + ' · 🍔 ' + (m.served == null ? 0 : m.served) + '명 · 📐 ' + (m.viewport || ''));
+      lines.push('   ' + String(m.t).split('\n').join('\n   '));
+    });
+    return lines.join('\n');
+  }
+  function memoCopyAll() {
+    if (!MEMO.list.length) { toast('복사할 메모가 없어요'); sfx('bad'); return; }
+    const text = memoFormatAll(); const box = EL.memoCopyBox;
+    box.value = text;
+    const done = () => { box.classList.add('hidden'); toast('📋 메모 ' + MEMO.list.length + '건 복사됨'); sfx('comment' in {} ? 'click' : 'complete'); };
+    const showBox = () => {
+      box.classList.remove('hidden');
+      try { box.focus({ preventScroll: true }); box.select(); box.setSelectionRange(0, text.length); } catch (e) { }
+      toast('아래 상자를 길게 눌러 복사해 주세요');
+      sfx('bad');
+    };
+    let ok = false;
+    try { box.classList.remove('hidden'); box.focus({ preventScroll: true }); box.select(); box.setSelectionRange(0, text.length); ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    if (ok) { done(); return; }
+    box.classList.add('hidden');
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text).then(done).catch(showBox); return; }
+    } catch (e) { }
+    showBox();
+  }
+  function memoClearStep() {
+    if (!MEMO.list.length) { toast('비울 메모가 없어요'); return; }
+    MEMO.confirmClear = true; memoRenderConfirm(); sfx('click');
+    clearTimeout(memoConfirmT); memoConfirmT = setTimeout(() => { MEMO.confirmClear = false; memoRenderConfirm(); }, 5000);
+  }
+  function memoClearYes() {
+    MEMO.list = []; memoSave(); MEMO.confirmClear = false; clearTimeout(memoConfirmT);
+    memoRenderConfirm(); memoRenderList(); updateMemoBadge();
+    toast('메모를 모두 비웠어요'); sfx('click');
+  }
+
+  /* ============================================================
+     PAUSE / ROTATE / RESIZE
+     ============================================================ */
+  function isPaused() {
+    return !G.started || G.paused || G.shopOpen || G.settleOpen || G.memoOpen || document.body.classList.contains('portrait');
+  }
+  function setPaused(on) {
+    if (!G.running && on) { /* allowed: pauses next frame anyway */ }
+    G.paused = !!on;
+    EL.pauseOverlay.classList.toggle('hidden', !on);
+  }
+  function fitRoot() {
+    const s = Math.min(window.innerHeight / 390, window.innerWidth / 700);
+    document.documentElement.style.fontSize = (16 * Math.max(0.62, Math.min(2.4, s))) + 'px';
+  }
+  function onResize() {
+    fitRoot();
+    const w = window.innerWidth, h = window.innerHeight;
+    document.body.classList.toggle('portrait', h > w * 1.03);
+    if (renderer) {
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(w, h, false);
+    }
+    if (camera) { camera.aspect = w / h; camera.updateProjectionMatrix(); }
+  }
+
+  /* ============================================================
+     INPUT BINDING
+     ============================================================ */
+  function bindUI() {
+    document.querySelectorAll('.gslot').forEach(b => b.addEventListener('pointerdown', ev => { ev.preventDefault(); tapGrill(+b.dataset.i); }));
+    document.querySelectorAll('.fbask').forEach(b => b.addEventListener('pointerdown', ev => { ev.preventDefault(); tapFry(+b.dataset.i); }));
+    document.querySelectorAll('.bin').forEach(b => b.addEventListener('pointerdown', ev => { ev.preventDefault(); if (!isPaused()) placeIng(b.dataset.ing, 'player'); }));
+    EL.btnCola.addEventListener('pointerdown', ev => { ev.preventDefault(); tapCola(); });
+    EL.btnServe.addEventListener('pointerdown', ev => { ev.preventDefault(); if (!isPaused()) doServe('player'); });
+    EL.btnUndo.addEventListener('pointerdown', ev => { ev.preventDefault(); undoBoard(); });
+    EL.btnBoardClear.addEventListener('pointerdown', ev => { ev.preventDefault(); clearBoard(true); });
+    EL.btnTrayTrash.addEventListener('pointerdown', ev => { ev.preventDefault(); trashTray(); });
+
+    document.querySelectorAll('.tab').forEach(t => t.addEventListener('pointerdown', ev => { ev.preventDefault(); setFocus(t.dataset.f); }));
+
+    EL.btnStart.addEventListener('pointerdown', ev => { ev.preventDefault(); startGame(); });
+    let resetArmed = false, resetT = 0;
+    EL.btnReset.addEventListener('pointerdown', ev => {
+      ev.preventDefault();
+      if (!resetArmed) {
+        resetArmed = true; EL.btnReset.textContent = '정말 처음부터? 다시 누르면 초기화!';
+        clearTimeout(resetT); resetT = setTimeout(() => { resetArmed = false; EL.btnReset.textContent = '처음부터 다시 하기'; }, 2600);
+      } else {
+        clearTimeout(resetT);
+        try { localStorage.removeItem(SAVE_KEY); } catch (e) { }
+        location.reload();
+      }
+    });
+
+    EL.btnShop.addEventListener('pointerdown', ev => {
+      ev.preventDefault();
+      if (!G.started) return;
+      if (G.shopOpen) closeShop(); else { setPaused(false); openShop(false); }
+    });
+    EL.shopClose.addEventListener('pointerdown', ev => { ev.preventDefault(); closeShop(); });
+    EL.shopTabStaff.addEventListener('pointerdown', ev => { ev.preventDefault(); shopTab = 'staff'; renderShop(); sfx('click'); });
+    EL.shopTabGear.addEventListener('pointerdown', ev => { ev.preventDefault(); shopTab = 'gear'; renderShop(); sfx('click'); });
+    EL.shopBody.addEventListener('pointerdown', ev => {
+      const btn = ev.target && ev.target.closest ? ev.target.closest('.buyBtn') : null;
+      if (!btn) return;
+      ev.preventDefault();
+      buyAction(btn.dataset.kind, btn.dataset.role, btn.dataset.up);
+    });
+
+    EL.btnMemo.addEventListener('pointerdown', ev => { ev.preventDefault(); if (!G.started) return; if (MEMO.open) closeMemo(); else openMemo(); });
+    EL.memoHeadClose.addEventListener('pointerdown', ev => { ev.preventDefault(); closeMemo(); });
+    EL.memoClose.addEventListener('pointerdown', ev => { ev.preventDefault(); closeMemo(); });
+    EL.memoSave.addEventListener('pointerdown', ev => { ev.preventDefault(); memoAdd(); });
+    EL.memoCopy.addEventListener('pointerdown', ev => { ev.preventDefault(); memoCopyAll(); });
+    EL.memoClear.addEventListener('pointerdown', ev => { ev.preventDefault(); memoClearStep(); });
+    EL.memoClearYes.addEventListener('pointerdown', ev => { ev.preventDefault(); memoClearYes(); });
+    EL.memoClearNo.addEventListener('pointerdown', ev => { ev.preventDefault(); memoCancelClear(); });
+    EL.memoWrap.addEventListener('pointerdown', ev => { if (ev.target === EL.memoWrap) closeMemo(); });
+    EL.memoText.addEventListener('input', () => { if (EL.memoHint.textContent) EL.memoHint.textContent = ''; });
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', () => { if (MEMO.open) memoFitVV(); });
+      window.visualViewport.addEventListener('scroll', () => { if (MEMO.open) memoFitVV(); });
+    }
+
+    EL.btnSound.addEventListener('pointerdown', ev => {
+      ev.preventDefault();
+      G.muted = !G.muted;
+      applyMute();
+      if (!G.muted) sfx('click');
+      save();
+    });
+    EL.btnPause.addEventListener('pointerdown', ev => {
+      ev.preventDefault();
+      if (!G.running) return;
+      setPaused(!G.paused);
+      sfx('click');
+    });
+    EL.pauseOverlay.addEventListener('pointerdown', ev => { ev.preventDefault(); setPaused(false); sfx('click'); });
+    EL.btnEnd.addEventListener('pointerdown', ev => {
+      ev.preventDefault();
+      if (!G.running) return;
+      endDay(true);
+    });
+    EL.settleNext.addEventListener('pointerdown', ev => {
+      ev.preventDefault();
+      EL.settleModal.classList.add('hidden');
+      G.settleOpen = false; G.shopFromSettle = false;
+      G.day++;
+      sfx('click');
+      beginDay();
+    });
+    EL.settleShop.addEventListener('pointerdown', ev => { ev.preventDefault(); openShop(true); });
+
+    window.addEventListener('resize', onResize);
+    window.addEventListener('orientationchange', () => setTimeout(onResize, 250));
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && G.running && !isPaused()) setPaused(true);
+    });
+    // double-tap zoom guard
+    let lastTouchEnd = 0;
+    document.addEventListener('touchend', function (e) {
+      const now = Date.now();
+      if (now - lastTouchEnd <= 300) e.preventDefault();
+      lastTouchEnd = now;
+    }, { passive: false });
+    document.addEventListener('gesturestart', e => e.preventDefault());
+    document.addEventListener('dblclick', e => e.preventDefault());
+  }
+
+  function startGame() {
+    initAudio();
+    EL.titleScreen.classList.add('hidden');
+    G.started = true;
+    applyMute();
+    for (const role of STAFF_ORDER) if (G.staff[role].hired) spawnStaffModel(role);
+    applyUnlocksVisual();
+    beginDay();
+  }
+
+  /* ============================================================
+     MAIN LOOP
+     ============================================================ */
+  function updateGame(dt) {
+    G.dayClock += dt;
+    if (G.dayClock >= CFG.dayLen) { endDay(false); return; }
+    if (G.dayClock < CFG.dayLen - 6) {
+      G.spawnT -= dt;
+      if (G.spawnT <= 0 && G.queue.length < CFG.maxQueue) {
+        spawnCustomer();
+        G.spawnT = Math.max(4.4, 8.8 - (G.day - 1) * 0.55) + rnd(-1.1, 1.3);
+      }
+    }
+    for (let i = 0; i < G.queue.length; i++) {
+      const o = G.queue[i];
+      if (o.state === 'wait') { o.pat -= dt; if (o.pat <= 0) { timeoutCustomer(i); break; } }
+    }
+    for (let i = 0; i < 4; i++) { const s = G.grill.slots[i]; if (s.patty) tickPatty(s, i, dt); }
+    for (let i = 0; i < 2; i++) tickBasket(G.fry.baskets[i], i, dt);
+    if (G.cola.pouring) {
+      G.cola.p += dt / (G.cola.time || CFG.colaTime);
+      if (G.cola.p >= 1) finishCola();
+    }
+    staffTick(dt);
+  }
+
+  let lastT = 0;
+  function frame(now) {
+    requestAnimationFrame(frame);
+    let dt = (now - lastT) / 1000;
+    lastT = now;
+    if (!(dt > 0)) dt = 0.016;
+    dt = Math.min(0.05, dt);
+    if (window.__bbTimeScale && window.__bbTimeScale > 0) dt *= window.__bbTimeScale;
+    clockT += dt;
+    const paused = isPaused();
+    if (!paused && G.running) updateGame(dt);
+    updateCamera(dt);
+    updateVisuals(dt, paused);
+    updateFlyers(paused ? 0 : dt);
+    updateStaffVisual(dt);
+    updateHUD();
+    updateRingButtons();
+    updateAnchors();
+    bgmTick(dt, paused);
+    renderer.render(scene, camera);
+  }
+
+  /* ============================================================
+     INIT
+     ============================================================ */
+  function init() {
+    fitRoot();
+    buildScene();
+    applyLoadedSave();
+    memoLoad();
+    buildAnchors();
+    bindUI();
+    onResize();
+    applyMute();
+    applyUnlocksVisual();
+    for (const role of STAFF_ORDER) if (G.staff[role].hired) { spawnStaffModel(role); if (V.staff[role]) V.staff[role].pop = 1; }
+    // title state
+    if (hasSave) {
+      EL.btnStart.textContent = '▶ 이어서 영업 (DAY ' + G.day + ')';
+      EL.startMeta.textContent = 'DAY ' + G.day + ' · 보유 ' + fmtW(G.cash) + ' · 알바 ' + staffCount() + '/4 · 콤보 최고 x' + G.bestCombo;
+      EL.btnReset.classList.remove('hidden');
+    } else {
+      EL.btnStart.textContent = '▶ 영업 시작';
+      EL.startMeta.textContent = 'DAY 1 · 첫 출근';
+    }
+    updateMemoBadge();
+    updateHUD();
+    requestAnimationFrame(frame);
+  }
+
+  /* ---------------- QA hooks (read-only + tiny dev helpers) ---------------- */
+  window.__bb = {
+    G: G, CFG: CFG, K: K, MENUS: MENUS, STAFF: STAFF, UPS: UPS,
+    state: function () {
+      const o = activeOrder();
+      return {
+        started: G.started, running: G.running, paused: isPaused(), day: G.day, cash: Math.round(G.cash), combo: G.combo,
+        dayClock: +G.dayClock.toFixed(2), clock: clockStr(), focus: camFocus,
+        queue: G.queue.map(q => ({ id: q.id, menu: q.menu, fries: q.fries, cola: q.cola, total: q.total, pat: +q.pat.toFixed(1), maxPat: q.maxPat })),
+        tray: { burger: G.tray.burger, fries: G.tray.fries, cola: G.tray.cola, fryPerfect: G.tray.fryPerfect },
+        board: G.board.stack.map(s => s.ing), nextIng: (o && G.board.stack.length < recipeOf(o).length) ? recipeOf(o)[G.board.stack.length] : null,
+        plate: G.plate.map(p => p.quality),
+        grill: G.grill.slots.map(s => s.patty ? { phase: s.patty.phase, p: +s.patty.p.toFixed(2), by: s.patty.by } : null),
+        fry: G.fry.baskets.map(b => ({ st: b.st, p: +b.p.toFixed(2), by: b.by })),
+        cola: { pouring: G.cola.pouring, p: +G.cola.p.toFixed(2) },
+        up: Object.assign({}, G.up),
+        staff: JSON.parse(JSON.stringify(G.staff)),
+        statsDay: Object.assign({}, G.statsDay),
+        settle: G.settle, shopOpen: G.shopOpen, settleOpen: G.settleOpen, memoOpen: G.memoOpen,
+        dayLen: CFG.dayLen,
+      };
+    },
+    setCash: function (n) { G.cash = n; updateHUD(); },
+    anchorRect: function (sel) {
+      const el = typeof sel === 'string' ? document.querySelector(sel) : sel;
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { x: r.x, y: r.y, w: r.width, h: r.height, cx: r.x + r.width / 2, cy: r.y + r.height / 2 };
+    },
+    forceSpawn: function () { if (G.queue.length < CFG.maxQueue) spawnCustomer(); },
+    dbg: function () {
+      let maxScale = 0, big = null, nChild = scene.children.length;
+      for (const o of scene.children) { const sc = Math.max(Math.abs(o.scale.x), Math.abs(o.scale.y), Math.abs(o.scale.z)); if (sc > maxScale) { maxScale = sc; big = o.type + (o.geometry ? ':' + o.geometry.type : ''); } }
+      return { cam: camera.position.toArray().map(v => +v.toFixed(3)), look: camCur.l.toArray().map(v => +v.toFixed(3)), focus: camFocus, bg: scene.background && scene.background.getHexString(), children: nChild, maxScale: +maxScale.toFixed(2), big: big, flyers: V.flyers.length, smokes: V.smokes.length, exposure: renderer.toneMappingExposure };
+    },
+    kickGL: function () { try { const gl = renderer.getContext(); if (gl.isContextLost()) { renderer.forceContextRestore(); return 'restoring'; } return 'ok'; } catch (e) { return String(e); } },
+    pattyDebug: function (i) {
+      const m = V.pattyMeshes[i]; const p = G.grill.slots[i].patty;
+      return m ? { vis: m.visible, col: '#' + m.material.color.getHexString(), pos: m.position.toArray().map(v => +v.toFixed(3)), type: m.material.type, phase: p && p.phase, p: p && +p.p.toFixed(2) } : null;
+    },
+    glInfo: function () {
+      try {
+        const gl = renderer.getContext();
+        return { lost: gl.isContextLost(), calls: renderer.info.render.calls, tri: renderer.info.render.triangles, frame: renderer.info.render.frame, w: renderer.domElement.width, h: renderer.domElement.height };
+      } catch (e) { return { err: String(e) }; }
+    },
+    setTimeScale: function (m) { window.__bbTimeScale = m; },
+    hireAll: function () { for (const r of STAFF_ORDER) { G.staff[r].hired = true; spawnStaffModel(r); if (V.staff[r]) V.staff[r].pop = 1; } applyUnlocksVisual(); renderShop(); },
+  };
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();
