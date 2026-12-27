@@ -99,6 +99,7 @@ button:active{filter:brightness(.94);}
 #guideRing{position:absolute; left:0; top:0; width:5.2rem; height:5.2rem; margin:-2.6rem 0 0 -2.6rem; border-radius:50%; pointer-events:none; will-change:transform; display:none;}
 #guideRing::before{content:''; position:absolute; inset:0; border-radius:50%; border:.22rem solid rgba(255,214,122,.95); box-shadow:0 0 1rem rgba(255,190,90,.85), inset 0 0 1rem rgba(255,190,90,.5); animation:ringPulse .8s infinite alternate;}
 #guideRing::after{content:attr(data-label); position:absolute; left:50%; bottom:calc(100% - .15rem); transform:translateX(-50%); white-space:nowrap; font-size:.7rem; font-weight:800; padding:.12rem .5rem; border-radius:.6rem; background:rgba(28,22,16,.88); color:#ffe2ad; border:1px solid rgba(255,200,120,.4);}
+#guideRing[data-label=""]::after, #guideRing:not([data-label])::after{display:none;}
 
 /* 조리 진행 링 (빵/계란 위) */
 .cookRing{position:absolute; left:0; top:0; width:4.7rem; height:4.7rem; margin:-2.35rem 0 0 -2.35rem; border-radius:50%; pointer-events:none; will-change:transform; display:none;}
@@ -107,6 +108,9 @@ button:active{filter:brightness(.94);}
 .cookRing.ready .crBg{filter:drop-shadow(0 0 .3rem rgba(120,240,140,.95));}
 .cookRing.ready .crLbl{background:#2f8f45; color:#fff; animation:blink .6s infinite alternate;}
 .cookRing.wait .crLbl{background:rgba(60,54,48,.8);}
+/* 햄·치즈용 작은 진행 링 */
+.cookRing.topRing{width:3.6rem; height:3.6rem; margin:-1.8rem 0 0 -1.8rem;}
+.cookRing.topRing .crLbl{font-size:.52rem; padding:.06rem .32rem; background:rgba(60,54,48,.8);}
 
 /* 플로팅 텍스트 */
 #floats{position:absolute; inset:0; pointer-events:none; overflow:hidden;}
@@ -172,6 +176,14 @@ button:active{filter:brightness(.94);}
 .mBtn{flex:1; min-height:2.65rem; border-radius:.85rem; font-size:.9rem; font-weight:900; color:#ffe8c2; background:rgba(255,255,255,.09); border:1px solid rgba(255,255,255,.14);}
 .mBtn.gold{flex:1.6; background:linear-gradient(180deg,#ffd27a,#f2913a); color:#2a1608; border-color:#ffe8bd; box-shadow:0 .16rem 0 rgba(110,55,10,.55);}
 .mBtn:active{transform:translateY(.1rem);}
+/* 가이드 힌트 ON/OFF 토글 (잠깐 쉼표·상점) */
+.guideRow{display:flex; align-items:center; gap:.55rem; width:100%; margin-top:.45rem; background:rgba(255,255,255,.055); border:1px solid rgba(255,255,255,.10); border-radius:.9rem; padding:.38rem .55rem; text-align:left;}
+.guideRow .gIco{width:2.2rem; height:2.2rem; border-radius:.65rem; background:radial-gradient(circle at 35% 30%,rgba(255,220,150,.3),rgba(255,160,70,.12)); border:1px solid rgba(255,200,120,.3); display:flex; align-items:center; justify-content:center; font-size:1.1rem; flex:none;}
+.guideRow .gLbl{font-size:.82rem; font-weight:900; color:#fff4dc; flex:1; white-space:nowrap;}
+.guideRow .gSub{font-size:.6rem; font-weight:700; color:#c3bbad; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+.guideRow b{font-size:.76rem; font-weight:900; min-width:2.5rem; text-align:center; padding:.18rem .3rem; border-radius:.5rem; background:linear-gradient(180deg,#ffd27a,#f2913a); color:#2a1608; flex:none;}
+.guideRow.off b{background:rgba(255,255,255,.12); color:#bfb6a6;}
+.guideRow:active{filter:brightness(.94);}
 
 /* memo */
 #memoWrap{position:fixed; inset:0; z-index:55; background:rgba(8,8,12,.62); display:flex; align-items:center; justify-content:center; padding:calc(.45rem + env(safe-area-inset-top)) calc(.5rem + env(safe-area-inset-right)) calc(.45rem + env(safe-area-inset-bottom)) calc(.5rem + env(safe-area-inset-left));}
@@ -344,6 +356,7 @@ body.portrait #rotateOverlay{display:flex;}
     <div class="mBody">
       <div class="uNote">주문 성공으로 번 돈으로 철판 화력 · 버터 · 서빙 벨 · 새 메뉴를 업그레이드하세요. 구매 즉시 저장됩니다.</div>
       <div id="shopList" class="uList"></div>
+      <button id="btnGuide" class="guideRow" aria-pressed="true"><span class="gIco">💡</span><span class="gLbl">가이드 힌트</span><span class="gSub">노란 링 · 도구 반짝임 안내</span><b id="guideState">ON</b></button>
     </div>
     <div class="sBtns">
       <button id="btnWipe" class="mBtn">🔄 처음부터</button>
@@ -395,6 +408,6 @@ body.portrait #rotateOverlay{display:flex;}
 </div>
 
 <script src="three.min.js"></script>
-<script src="toast-shop.js?v=1"></script>
+<script src="toast-shop.js?v=20261227b"></script>
 </body>
 </html>

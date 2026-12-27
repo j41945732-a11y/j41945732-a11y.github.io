@@ -72,7 +72,8 @@
   /* ---------------- state ---------------- */
   function freshSave() {
     return { v: 1, cash: CFG.startCash, combo: 0, bestCombo: 0, served: 0, missed: 0, totalSales: 0, tips: 0,
-      up: { heat: 0, butter: 0, bell: 0, menuBacon: 0, menuDouble: 0 }, muted: false };
+      up: { heat: 0, butter: 0, bell: 0, menuBacon: 0, menuDouble: 0 }, muted: false,
+      tutorialDone: false, guideOn: true };
   }
   let G = Object.assign(freshSave(), { started: false, paused: false, memoOpen: false, view: 'cook', tool: 'butter', order: null, stepIdx: 0, stepLock: false, menuSeq: [] });
   let SAVE_META = { lastMenu: null, customerIdx: 0 };
@@ -90,6 +91,9 @@
       d.served = Math.max(0, +s.served || 0); d.missed = Math.max(0, +s.missed || 0);
       d.totalSales = Math.max(0, +s.totalSales || 0); d.tips = Math.max(0, +s.tips || 0);
       d.muted = !!s.muted;
+      // v2: tutorial hints stop after the first served order. Old saves with served >= 1 migrate to tutorialDone.
+      d.tutorialDone = !!s.tutorialDone || d.served >= 1;
+      d.guideOn = (typeof s.guideOn === 'boolean') ? s.guideOn : !d.tutorialDone;
       for (const u of UPG) d.up[u.key] = clamp(Math.floor(+((s.up || {})[u.key]) || 0), 0, u.max);
       const keepOrder = G.order, keepStarted = G.started, keepTool = G.tool, keepView = G.view, keepMemo = G.memoOpen, keepPaused = G.paused;
       G = Object.assign(d, { started: keepStarted, paused: keepPaused, memoOpen: keepMemo, view: keepView, tool: keepTool, order: keepOrder, stepIdx: G.stepIdx, stepLock: G.stepLock, menuSeq: G.menuSeq || [] });
@@ -99,8 +103,9 @@
   function save() {
     try {
       localStorage.setItem(LS_SAVE, JSON.stringify({
-        v: 1, cash: Math.round(G.cash), bestCombo: G.bestCombo, served: G.served, missed: G.missed,
-        totalSales: Math.round(G.totalSales), tips: Math.round(G.tips), muted: G.muted, up: G.up, savedAt: Date.now()
+        v: 2, cash: Math.round(G.cash), bestCombo: G.bestCombo, served: G.served, missed: G.missed,
+        totalSales: Math.round(G.totalSales), tips: Math.round(G.tips), muted: G.muted, up: G.up,
+        tutorialDone: !!G.tutorialDone, guideOn: !!G.guideOn, savedAt: Date.now()
       }));
     } catch (e) { }
   }
@@ -598,7 +603,7 @@
   const srnd = (a, b) => a + RAIN() * (b - a);
 
   const TOP_Y = 1.0;
-  const TILT = 0.24, GRID_PIV_Z = 0.50;
+  const TILT = 0, GRID_PIV_Z = 0.50;   // v2: flat-top teppan — no forward tilt (yOn(z) === TOP_Y everywhere)
   const yOn = z => TOP_Y - (z - GRID_PIV_Z) * Math.tan(TILT);
   const BOARD = { x: 1.14, y: 1.0, z: -0.74 };
   const SLOT = {
@@ -732,8 +737,8 @@
     scene.fog = new THREE.Fog(0xffe8c8, 16, 34);
 
     camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 60);
-    camera.position.set(0.16, 1.98, 2.60);
-    camera.lookAt(0.22, 1.16, -0.55);
+    camera.position.set(CAM.cook.pos.x, CAM.cook.pos.y, CAM.cook.pos.z);
+    camera.lookAt(CAM.cook.look);
 
     /* lights */
     const hemi = new THREE.HemisphereLight(0xfff1dc, 0x6e5a46, 0.38);
@@ -803,8 +808,8 @@
     // wood corner post between wall & window (left of opening)
     box(0.10, 1.80, 0.10, M(0x8a5a2e), -0.15, 2.15, -1.56, null, true, false);
     // baseboard shadow strip along checkered wall
-    // ceiling
-    pln(7.2, 5.2, M(0x4a392b), 0.1, 3.05, 0.75, Math.PI / 2, 0, 0);
+    // ceiling (hidden in ⛶ overview: the camera sits above it and looking through its back face rendered the room black)
+    V.ceiling = pln(7.2, 5.2, M(0x4a392b), 0.1, 3.05, 0.75, Math.PI / 2, 0, 0);
     // side walls
     pln(5.2, 3.06, M(0x93785a), -3.3, 1.53, 0.75, 0, Math.PI / 2, 0);
     pln(5.2, 3.06, M(0x8c7354), 3.56, 1.53, 0.75, 0, -Math.PI / 2, 0);
@@ -898,10 +903,10 @@
     const t = V.tex;
     const steelM = MP(0x8d979f, { map: t.steelDark, shin: 60 });
     const GX = -0.44, GW = 2.48, GZ = 0.40, GD = 0.90;
-    // cabinet (top at 0.89 so the tilted plate sits right on it)
-    box(GW + 0.04, 0.89, GD + 0.04, steelM, GX, 0.445, GZ, null, false, false);
+    // cabinet — top meets the flat plate's underside (plate bottom = TOP_Y - 0.045 = 0.955)
+    box(GW + 0.04, 0.955, GD + 0.04, steelM, GX, 0.4775, GZ, null, false, false);
     // front face trims
-    box(GW + 0.04, 0.055, 0.045, MP(0xa9b2b9, { map: t.steelBright, shin: 65 }), GX, 0.905, GZ + GD / 2 + 0.02, null, false, false);
+    box(GW + 0.04, 0.055, 0.045, MP(0xa9b2b9, { map: t.steelBright, shin: 65 }), GX, 0.922, GZ + GD / 2 + 0.02, null, false, false);
     box(GW + 0.04, 0.035, 0.03, M(0x6f777d), GX, 0.30, GZ + GD / 2 + 0.012, null, false, false);
     // drawer handles
     cyl(0.014, 0.014, 0.52, MP(0xc4ccd2, { shin: 90 }), GX - 0.58, 0.62, GZ + GD / 2 + 0.035, null, 10).rotation.z = Math.PI / 2;
@@ -912,9 +917,10 @@
     box(0.012, 0.05, 0.012, M(0xfff0d0), GX - 0.84, 0.78, GZ + GD / 2 + 0.056);
     box(0.012, 0.05, 0.012, M(0xfff0d0), GX + 0.24, 0.78, GZ + GD / 2 + 0.056);
 
-    // tilted cook surface (tilts toward the cook like a real display teppan)
+    // flat, horizontal cook surface (v2: TILT = 0 → plate top is exactly at y = TOP_Y = 1.0)
     const grd = new THREE.Group();
     grd.position.set(GX, TOP_Y, GRID_PIV_Z); grd.rotation.x = -TILT; scene.add(grd);
+    V.griddleGroup = grd;
     const plate = box(GW, 0.045, GD, M(0xffffff, { map: t.griddle }), 0, -0.0225, GZ - GRID_PIV_Z, grd, false, true);
     V.plate = plate;
     // back splash & sides & front lip
@@ -1029,8 +1035,8 @@
     // wooden serving board
     const bd = box(0.64, 0.05, 0.50, M(0xc28d52, { map: woodTex('#c99558', '#8a5a2c', [1, 1], false) }), BOARD.x, BOARD.y - 0.025, BOARD.z, null, false, true);
     V.boardMesh = bd;
-    box(0.66, 0.012, 0.52, M(0xdba869), BOARD.x, BOARD.y - 0.004, BOARD.z, null, false, false); // lighter top rim
-    box(0.5, 0.012, 0.03, M(0x9a6a3a), BOARD.x + 0.05, BOARD.y + 0.004, BOARD.z - 0.27, null, false, false); // handle cut
+    box(0.66, 0.012, 0.52, M(0xdba869), BOARD.x, BOARD.y - 0.006, BOARD.z, null, false, false); // lighter top rim — top face exactly at BOARD.y (1.0)
+    box(0.5, 0.008, 0.03, M(0x9a6a3a), BOARD.x + 0.05, BOARD.y - 0.002, BOARD.z - 0.27, null, false, false); // handle cut
     addHit('board', 0.72, 0.28, 0.6, BOARD.x, BOARD.y + 0.09, BOARD.z);
 
     V.toastGroup = new THREE.Group();
@@ -1296,7 +1302,7 @@
   const COL_CRUST_A = new THREE.Color(0xdfa55c), COL_CRUST_B = new THREE.Color(0xa5601c);
   const COL_CHEESE_A = new THREE.Color(0xf8c545), COL_CHEESE_B = new THREE.Color(0xf0a92c);
   const LAYER_PRIO = { breadBottom: 0, egg: 1, ham: 2, cheese: 3, cabbage: 4, pickle: 5, sauce: 6, topBread: 7 };
-  const LAYER_H = { breadBottom: 0.046, egg: 0.05, ham: 0.026, cheese: 0.022, cabbage: 0.064, pickle: 0.012, sauce: 0.006, topBread: 0.046 };
+  const LAYER_H = { breadBottom: 0.046, egg: 0.05, ham: 0.026, cheese: 0.022, cabbage: 0.064, pickle: 0.004, sauce: 0.003, topBread: 0.046 };
 
   function after(sec, fn) { V.timers.push({ t: sec, fn: fn }); }
   function updateTimers(dt) {
@@ -1331,16 +1337,37 @@
     }
   }
 
+  /* ---- contact shadows: soft dark discs on the steel right under each item ---- */
+  let SHADOW_MAT = null;
+  function contactShadow(it, rx, rz) {
+    if (!SHADOW_MAT) SHADOW_MAT = MB(0x140d06, { transparent: true, opacity: 0.30, depthWrite: false });
+    const m = new THREE.Mesh(new THREE.CircleGeometry(1, 24), SHADOW_MAT);
+    m.rotation.x = -Math.PI / 2; m.scale.set(rx, rz, 1);
+    m.position.set(0, TOP_Y + 0.0012, 0); m.visible = false; m.renderOrder = 1;
+    m.raycast = function () { };
+    scene.add(m); it.shadow = m;
+    return m;
+  }
+  function updateContactShadows() {
+    for (const it of V.items) {
+      const sh = it.shadow; if (!sh) continue;
+      const on = it.landed && !it.sent && it.state !== 'pouring';
+      sh.visible = on;
+      if (on) sh.position.set(it.group.position.x, TOP_Y + 0.0012, it.group.position.z);
+    }
+  }
+
   /* ---- bread ---- */
   function newBread(slotKey, delay) {
     const sl = SLOT[slotKey];
     const grp = new THREE.Group(); scene.add(grp);
     const crumb = M(0xf8ecd4, { map: V.tex.crumb });
     const crust = M(0xdfa55c);
-    const mesh = makeBreadMesh(0.36, 0.046, crumb, crust); mesh.position.y = 0.024; grp.add(mesh);
+    const mesh = makeBreadMesh(0.36, 0.046, crumb, crust); mesh.position.y = 0.027; grp.add(mesh);   // bottom face = TOP_Y + 0.004
     const it = { type: 'bread', group: grp, mesh: mesh, crumb: crumb, crust: crust, state: 'cooking', prog: 0, flipped: false, sizzling: false, landed: false, sent: false, slotKey: slotKey, ringEl: slotKey === 'breadA' ? $('ringSlice0') : $('ringSlice1'), steamT: 0.2, seed: rnd(0, 9) };
     mesh.userData.item = it;
     V.items.push(it);
+    contactShadow(it, 0.215, 0.205);
     grp.rotation.x = -TILT; grp.rotation.y = rnd(-0.06, 0.06);
     grp.position.set(sl[0] + 0.05, yOn(sl[1]) + 0.42, sl[1] - 0.32);
     fly(grp, grp.position, new THREE.Vector3(sl[0], yOn(sl[1]), sl[1]), 0.26, 0.06, { delay: delay || 0, onDone: function () { it.landed = true; it.sizzling = true; grp.position.set(sl[0], yOn(sl[1]), sl[1]); sfx('breadDrop'); } });
@@ -1367,8 +1394,9 @@
     for (let i = V.flips.length - 1; i >= 0; i--) {
       const f = V.flips[i]; f.t += dt; const k = clamp(f.t / f.dur, 0, 1), s = smooth(k);
       f.it.group.rotation.x = -TILT + Math.PI * s;
-      f.it.group.position.y = f.baseY + Math.sin(k * Math.PI) * 0.17;
-      if (k >= 1) { f.it.group.rotation.x = -TILT + Math.PI; f.it.group.position.y = f.baseY; V.flips.splice(i, 1); }
+      // pivot around the slice's mid-plane (local y = 0.027) so the flip never dips into the plate
+      f.it.group.position.y = f.baseY + 0.027 * (1 - Math.cos(Math.PI * s)) + Math.sin(k * Math.PI) * 0.17;
+      if (k >= 1) { f.it.group.rotation.x = -TILT; f.it.group.position.y = f.baseY; V.flips.splice(i, 1); }
     }
   }
   function shakeObj(obj) {
@@ -1389,8 +1417,8 @@
         if (!V.layers.some(function (l) { return l.type === 'breadBottom'; })) {
           addLayer('breadBottom', makeBreadLayer());
         } else {
-          /* second toasted slice rests beside the stack until the sauce goes on */
-          const m = makeBreadLayer(); m.position.set(0.36, 0.05, 0.12); m.rotation.y = 0.22;
+          /* second toasted slice rests beside the stack until the sauce goes on (flush on the board) */
+          const m = makeBreadLayer(); m.position.set(0.36, 0.024, 0.12); m.rotation.y = 0.22;
           V.toastGroup.add(m); V.heldTop = m;
         }
       }
@@ -1398,9 +1426,10 @@
   }
 
   /* ---- egg (square egg ring + corn omelette) ---- */
+  const EGG_BASE = 0.003;   // ring bottom sits flush at griddleTopY + 0.003
   function newEgg() {
     const sl = SLOT.egg;
-    const grp = new THREE.Group(); grp.position.set(sl[0], yOn(sl[1]) + 0.30, sl[1]); grp.rotation.x = -TILT; scene.add(grp);
+    const grp = new THREE.Group(); grp.position.set(sl[0], yOn(sl[1]) + EGG_BASE + 0.30, sl[1]); grp.rotation.x = -TILT; scene.add(grp);
     const ring = new THREE.Group(); grp.add(ring);
     const mRing = MP(0xdde3e8, { shin: 95, specular: 0xffffff, map: V.tex.steelBright });
     const o = 0.215, t = 0.028, h = 0.064;
@@ -1413,13 +1442,14 @@
     const eggTop = M(0xffffff, { map: V.tex.egg, emissive: 0x4a3608, ei: 0.35 });
     const eggSide = M(0xf2b32a);
     const fill = new THREE.Mesh(new THREE.BoxGeometry(0.365, 0.042, 0.365), [eggSide, eggSide, eggTop, eggTop, eggSide, eggSide]);
-    fill.position.y = 0.026; fill.castShadow = true; fill.scale.set(0.5, 1, 0.5);
+    fill.position.y = 0.021; fill.castShadow = true; fill.scale.set(0.5, 1, 0.5);   // bottom face = griddleTopY + 0.003
     grp.add(fill);
     const it = { type: 'egg', group: grp, ring: ring, fill: fill, eggTop: eggTop, eggSide: eggSide, state: 'pouring', t: 0, prog: 0, prog2: 0, flipT: 0, sizzling: false, landed: false, sent: false, ringEl: $('ringEgg'), steamT: 0.1, seed: rnd(0, 9) };
     fill.userData.item = it; ring.userData.item = it;
     // give ring children the item link for taps
     ring.traverse(x => { x.userData.item = it; });
     V.items.push(it);
+    contactShadow(it, 0.245, 0.235);
     return it;
   }
   function sendEggToBoard(it) {
@@ -1434,10 +1464,11 @@
     const sl = SLOT[slotKey];
     const grp = new THREE.Group(); scene.add(grp);
     const mat = M(0xffffff, { map: V.tex.ham, emissive: 0x2a0e0e, ei: 0.3 });
-    const mesh = box(0.37, 0.026, 0.29, mat, 0, 0.017, 0, grp, true, false);
+    const mesh = box(0.37, 0.026, 0.29, mat, 0, 0.017, 0, grp, true, false);   // bottom face = TOP_Y + 0.004
     const it = { type: 'ham', group: grp, mesh: mesh, mat: mat, state: 'cooking', prog: 0, sizzling: false, landed: false, sent: false, slotKey: slotKey, steamT: 0.15, seed: rnd(0, 9) };
     mesh.userData.item = it;
     V.items.push(it);
+    contactShadow(it, 0.21, 0.165);
     grp.position.set(PAN.ham[0], 1.03, PAN.ham[1]);
     grp.rotation.x = -TILT; grp.rotation.y = rnd(-0.3, 0.3);
     fly(grp, grp.position, new THREE.Vector3(sl[0], yOn(sl[1]), sl[1]), 0.3, 0.14, { onDone: function () { grp.position.set(sl[0], yOn(sl[1]), sl[1]); it.landed = true; it.sizzling = true; sfx('ham'); } });
@@ -1448,10 +1479,11 @@
     const sl = SLOT[slotKey];
     const grp = new THREE.Group(); scene.add(grp);
     const mat = M(0xf8c545, { emissive: 0x4a3208, ei: 0.5 });
-    const mesh = box(0.34, 0.022, 0.34, mat, 0, 0.015, 0, grp, true, false);
+    const mesh = box(0.34, 0.022, 0.34, mat, 0, 0.015, 0, grp, true, false);   // bottom face = TOP_Y + 0.004
     const it = { type: 'cheese', group: grp, mesh: mesh, mat: mat, state: 'cooking', prog: 0, sizzling: false, landed: false, sent: false, slotKey: slotKey, steamT: 0.2, seed: rnd(0, 9) };
     mesh.userData.item = it;
     V.items.push(it);
+    contactShadow(it, 0.19, 0.19);
     grp.position.set(PAN.cheese[0], 1.03, PAN.cheese[1]);
     grp.rotation.x = -TILT; grp.rotation.y = rnd(-0.3, 0.3);
     fly(grp, grp.position, new THREE.Vector3(sl[0], yOn(sl[1]), sl[1]), 0.3, 0.12, { onDone: function () { grp.position.set(sl[0], yOn(sl[1]), sl[1]); it.landed = true; it.sizzling = true; sfx('cheese'); } });
@@ -1471,6 +1503,7 @@
   function removeItem(it) {
     const i = V.items.indexOf(it); if (i >= 0) V.items.splice(i, 1);
     scene.remove(it.group);
+    if (it.shadow) scene.remove(it.shadow);
     if (it.ringEl) it.ringEl.style.display = 'none';
   }
 
@@ -1487,11 +1520,11 @@
         if (it.state === 'pouring') {
           it.t += dt;
           const k = clamp(it.t / 0.26, 0, 1);
-          it.group.position.y = yOn(SLOT.egg[1]) + (1 - k) * (1 - k) * 0.30;
+          it.group.position.y = yOn(SLOT.egg[1]) + EGG_BASE + (1 - k) * (1 - k) * 0.30;
           const g = clamp((it.t - 0.08) / 0.34, 0, 1);
           it.fill.scale.set(lerp(0.45, 1, g), 1, lerp(0.45, 1, g));
           if (k >= 1) {
-            it.group.position.y = yOn(SLOT.egg[1]); it.state = 'cooking'; it.t = 0; it.landed = true; it.sizzling = true;
+            it.group.position.y = yOn(SLOT.egg[1]) + EGG_BASE; it.state = 'cooking'; it.t = 0; it.landed = true; it.sizzling = true;
             sfx('eggFill');
           }
         } else if (it.state === 'cooking') {
@@ -1500,8 +1533,8 @@
         } else if (it.state === 'flipping') {
           it.flipT += dt; const k = clamp(it.flipT / 0.34, 0, 1), s = smooth(k);
           it.fill.rotation.x = Math.PI * s;
-          it.fill.position.y = 0.026 + Math.sin(k * Math.PI) * 0.14;
-          it.ring.position.y = Math.sin(k * Math.PI) * 0.19 - k * 0.03;
+          it.fill.position.y = 0.021 + Math.sin(k * Math.PI) * 0.14;
+          it.ring.position.y = Math.max(0, Math.sin(k * Math.PI) * 0.19 - k * 0.03);
           it.ring.rotation.z = k * 0.95; it.ring.position.x = k * 0.30; it.ring.position.z = k * 0.13;
           if (k >= 1) { it.ring.visible = false; it.state = 'side2'; it.prog2 = 0; }
         } else if (it.state === 'side2') {
@@ -1520,7 +1553,8 @@
         if (it.state === 'cooking') {
           it.prog = Math.min(1, it.prog + dt * heatMul() / CFG.cheeseTime);
           const m = smooth(it.prog);
-          it.mesh.scale.y = lerp(1, 0.62, m);
+          const sy = lerp(1, 0.62, m);
+          it.mesh.scale.y = sy; it.mesh.position.y = 0.004 + 0.011 * sy;   // melting cheese stays flush on the steel
           it.mesh.rotation.z = Math.sin(T * 5 + it.seed) * 0.03 * m;
           it.mat.color.copy(COL_CHEESE_A).lerp(COL_CHEESE_B, m);
           if (it.prog >= 1) sendToppingToBoard(it);
@@ -1537,13 +1571,13 @@
       }
     }
     updateFlyers(dt); updateFlips(dt); updateShakes(dt);
-    updateButters(dt); updateSteam(dt);
+    updateButters(dt); updateSteam(dt); updateContactShadows();
     updateSauceAnim(dt); updateTopDrop(dt); updateWrapAnim(dt); updateHalves(dt);
   }
 
   /* ---- butter puddles ---- */
   function spawnButter(spot, idx) {
-    const g = new THREE.Group(); g.position.set(spot[0], yOn(spot[1]) + 0.006 + idx * 0.0008, spot[1]); g.rotation.x = -TILT; scene.add(g);
+    const g = new THREE.Group(); g.position.set(spot[0], yOn(spot[1]) + 0.002 + idx * 0.0006, spot[1]); g.rotation.x = -TILT; scene.add(g);
     const mat = MB(0xffd25a, { transparent: true, opacity: 0.93 });
     const pud = new THREE.Mesh(new THREE.CircleGeometry(0.185, 24), mat); pud.rotation.x = -Math.PI / 2; pud.scale.set(1.05, 0.85, 1); g.add(pud);
     const hl = new THREE.Mesh(new THREE.CircleGeometry(0.055, 14), MB(0xfff4c2, { transparent: true, opacity: 0.8 })); hl.rotation.x = -Math.PI / 2; hl.position.set(-0.04, 0.0008, -0.04); hl.scale.set(1.4, 0.7, 1); g.add(hl);
@@ -1596,7 +1630,7 @@
   }
   function layoutBoard() {
     V.layers.sort((a, b) => LAYER_PRIO[a.type] - LAYER_PRIO[b.type]);
-    let y = 0.008;
+    let y = 0;   // toastGroup origin sits at BOARD.y + 0.001 (board top + 1mm) → bottom bread rests flush on the wood
     for (const L of V.layers) {
       const h = LAYER_H[L.type];
       L.ty = y + h / 2;
@@ -1975,7 +2009,7 @@
 
   /* ---------------- orders ---------------- */
   function clearGriddle() {
-    for (const it of V.items) { scene.remove(it.group); if (it.ringEl) it.ringEl.style.display = 'none'; }
+    for (const it of V.items) { scene.remove(it.group); if (it.shadow) scene.remove(it.shadow); if (it.ringEl) it.ringEl.style.display = 'none'; }
     for (const f of V.flyers) { if (f.obj && f.obj !== V.wrap && f.obj.userData && f.obj.userData.ghost) scene.remove(f.obj); }
     V.flyers = []; V.flips = []; V.shakes = []; V.items = [];
     for (const b of V.butters) scene.remove(b.g);
@@ -2047,6 +2081,8 @@
     G.bestCombo = Math.max(G.bestCombo, G.combo);
     G.served++; G.totalSales += earn; G.tips += tip; G.cash += earn;
     G.order.served = true;
+    // v2: tutorial (yellow guide ring / tool pulse / label pills) only for the first order
+    if (!G.tutorialDone) { G.tutorialDone = true; if (!G.guideTouched) G.guideOn = false; }
     sfx('cash');
     const p = projectPoint(CUST_BASE.x, 1.32, -1.82);
     floatAt('+' + fmtW(earn), p.x + 88, p.y + 2, 'gold');
@@ -2203,24 +2239,28 @@
   function updateGuide() {
     if (!RING.g) { RING.g = $('guideRing'); RING.s0 = $('ringSlice0'); RING.s1 = $('ringSlice1'); RING.egg = $('ringEgg'); }
     const st = curStep();
+    const guides = !!G.guideOn;   // tutorial hints: auto-OFF after the first served order, toggleable in Pause/Shop
     // dock classes (cached)
-    const key = (G.tool || '') + '|' + (st && st.tool ? st.tool : '') + '|' + (G.stepLock ? 1 : 0) + '|' + (G.started ? 1 : 0) + (G.paused ? 1 : 0);
+    const key = (G.tool || '') + '|' + (st && st.tool ? st.tool : '') + '|' + (G.stepLock ? 1 : 0) + '|' + (G.started ? 1 : 0) + (G.paused ? 1 : 0) + (guides ? 1 : 0);
     if (V._dockKey !== key) {
       V._dockKey = key;
-      const glowTool = (G.started && !G.paused && st && st.tool && st.tool !== 'none' && !G.stepLock) ? st.tool : '';
+      const glowTool = (guides && G.started && !G.paused && st && st.tool && st.tool !== 'none' && !G.stepLock) ? st.tool : '';
       document.querySelectorAll('.toolBtn').forEach(function (b) {
         b.classList.toggle('active', b.dataset.tool === G.tool);
         b.classList.toggle('glow', b.dataset.tool === glowTool);
       });
     }
-    // guide ring
-    const gt = (G.started && !G.paused && !G.memoOpen) ? guideTarget() : null;
+    // guide ring + label pill (tutorial only)
+    const gt = (guides && G.started && !G.paused && !G.memoOpen) ? guideTarget() : null;
     if (gt) {
       const p = projectPoint(gt.pos[0], gt.pos[1], gt.pos[2]);
       RING.g.style.display = 'block';
       RING.g.style.transform = 'translate(' + p.x.toFixed(1) + 'px,' + p.y.toFixed(1) + 'px) scale(' + gt.s + ')';
       if (RING.g.getAttribute('data-label') !== gt.label) RING.g.setAttribute('data-label', gt.label);
-    } else RING.g.style.display = 'none';
+    } else {
+      RING.g.style.display = 'none';
+      if (RING.g.getAttribute('data-label')) RING.g.removeAttribute('data-label');
+    }
 
     // cook rings (bread slices)
     let shown0 = false, shown1 = false, shownE = false;
@@ -2246,14 +2286,37 @@
     if (!shown0) RING.s0.style.display = 'none';
     if (!shown1) RING.s1.style.display = 'none';
     if (!shownE) RING.egg.style.display = 'none';
+
+    // compact sizzle rings for ham / cheese (essential doneness feedback — shown even with tutorial guides off)
+    let extra = 0;
+    for (const it of V.items) {
+      if ((it.type === 'ham' || it.type === 'cheese') && it.landed && !it.sent && it.state === 'cooking') {
+        const el = toppingRing(extra++);
+        placeCookRing(el, it.group.position.x, it.group.position.y + 0.05, it.group.position.z, it.prog, it.type === 'ham' ? '햄 굽는 중' : '치즈 녹는 중', 'wait');
+      }
+    }
+    if (RING.toppings) for (let k = extra; k < RING.toppings.length; k++) RING.toppings[k].style.display = 'none';
+  }
+  function toppingRing(i) {
+    if (!RING.toppings) {
+      RING.toppings = [];
+      for (let k = 0; k < 3; k++) {
+        const el = document.createElement('div'); el.className = 'cookRing topRing';
+        el.innerHTML = '<i class="crBg"></i><span class="crLbl"></span>';
+        $('hud').insertBefore(el, $('floats'));
+        RING.toppings.push(el);
+      }
+    }
+    return RING.toppings[i];
   }
 
   /* ---------------- camera ---------------- */
   const CAM = {
-    cook: { pos: new THREE.Vector3(0.16, 1.98, 2.60), look: new THREE.Vector3(0.22, 1.16, -0.55), fov: 42 },
-    overview: { pos: new THREE.Vector3(0.06, 3.12, 4.05), look: new THREE.Vector3(0.30, 1.06, -0.92), fov: 46 },
+    // v2: higher & steeper pitch → flat griddle surface, rail pans, board and window/customer all in frame on 852×393
+    cook: { pos: new THREE.Vector3(0.36, 2.72, 2.60), look: new THREE.Vector3(0.46, 1.31, -0.55), fov: 46 },
+    overview: { pos: new THREE.Vector3(0.06, 3.30, 4.10), look: new THREE.Vector3(0.30, 1.02, -0.92), fov: 46 },
   };
-  const camState = { look: new THREE.Vector3(0.22, 1.16, -0.55) };
+  const camState = { look: CAM.cook.look.clone() };
   function viewFov(t, asp) { return t.fov + (asp > 2.05 ? 4 : 0); }
   function setView(v) {
     G.view = v === 'overview' ? 'overview' : 'cook';
@@ -2261,6 +2324,7 @@
     b.classList.toggle('on', G.view === 'overview');
     b.setAttribute('aria-pressed', G.view === 'overview' ? 'true' : 'false');
     if (V.hood) V.hood.visible = true;
+    if (V.ceiling) V.ceiling.visible = (G.view !== 'overview');
   }
   function updateCamera(dtRaw) {
     const t = G.view === 'overview' ? CAM.overview : CAM.cook;
@@ -2296,6 +2360,13 @@
         (lv >= u.max ? '<span class="maxedTag">✓ 최고</span>' :
           '<button class="buyBtn' + (afford ? '' : ' no') + '" data-up="' + u.key + '"><span>' + (u.max === 1 ? '구매' : '업그레이드') + '</span><em>' + fmtW(cost) + '</em></button>');
       list.appendChild(row);
+    }
+    // 가이드 힌트 ON/OFF 토글 (첫 주문 서빙 후 자동 OFF, 언제든 다시 켤 수 있음)
+    const gb = $('btnGuide');
+    if (gb) {
+      $('guideState').textContent = G.guideOn ? 'ON' : 'OFF';
+      gb.classList.toggle('off', !G.guideOn);
+      gb.setAttribute('aria-pressed', G.guideOn ? 'true' : 'false');
     }
   }
   function buyUpgrade(key) {
@@ -2442,7 +2513,7 @@
     $('btnReset').addEventListener('click', function () {
       try { localStorage.removeItem(LS_SAVE); } catch (e) { }
       const d = freshSave();
-      Object.assign(G, d, { started: false, paused: false, memoOpen: false, view: 'cook', tool: 'butter', order: null, stepIdx: 0, stepLock: false, lastMenuId: null, custIdx: null });
+      Object.assign(G, d, { started: false, paused: false, memoOpen: false, view: 'cook', tool: 'butter', order: null, stepIdx: 0, stepLock: false, lastMenuId: null, custIdx: null, guideTouched: false });
       V.cust = null; V.custPhase = 'hidden';
       clearGriddle(); clearBoard();
       if (V.customers) V.customers.forEach(function (c) { c.g.visible = false; });
@@ -2453,6 +2524,10 @@
     $('shopClose').addEventListener('click', closePause);
     $('btnResume').addEventListener('click', closePause);
     $('shopList').addEventListener('click', function (e) { const b = e.target.closest('[data-up]'); if (b) buyUpgrade(b.dataset.up); });
+    $('btnGuide').addEventListener('click', function () {
+      G.guideOn = !G.guideOn; G.guideTouched = true;
+      save(); renderShop(); updateGuide(); sfx('click');
+    });
     $('btnWipe').addEventListener('click', function () {
       if (!wipeArmed) {
         wipeArmed = true; $('btnWipe').textContent = '⚠ 한 번 더 누르면 초기화!';
@@ -2461,7 +2536,7 @@
       }
       wipeArmed = false; clearTimeout(wipeTimer);
       try { localStorage.removeItem(LS_SAVE); } catch (e) { }
-      Object.assign(G, freshSave(), { started: G.started, paused: true, memoOpen: false, view: G.view, tool: 'butter', order: null, stepIdx: 0, stepLock: false, lastMenuId: null, custIdx: null });
+      Object.assign(G, freshSave(), { started: G.started, paused: true, memoOpen: false, view: G.view, tool: 'butter', order: null, stepIdx: 0, stepLock: false, lastMenuId: null, custIdx: null, guideTouched: false });
       V.cust = null; V.custPhase = 'hidden';
       clearGriddle(); clearBoard();
       if (V.customers) V.customers.forEach(function (c) { c.g.visible = false; });
@@ -2501,7 +2576,7 @@
       selectTool(b.dataset.tool);
       sfx('click');
       const st = curStep();
-      if (G.started && st && st.tool !== b.dataset.tool) showToast('지금은 「' + st.label + '」 — 빛나는 곳을 눌러요!', 1200);
+      if (G.started && st && st.tool !== b.dataset.tool) showToast('지금은 「' + st.label + '」' + (G.guideOn ? ' — 빛나는 곳을 눌러요!' : ' 차례예요'), 1200);
     });
     canvas.addEventListener('pointerdown', function (e) {
       if (e.isPrimary === false) return;
@@ -2592,9 +2667,52 @@
         },
         fov: Math.round(camera.fov * 10) / 10,
         cam: { x: +camera.position.x.toFixed(2), y: +camera.position.y.toFixed(2), z: +camera.position.z.toFixed(2) },
-        guide: $('guideRing').style.display !== 'none', guideLabel: $('guideRing').getAttribute('data-label')
+        guide: $('guideRing').style.display !== 'none', guideLabel: $('guideRing').getAttribute('data-label'),
+        tutorialDone: !!G.tutorialDone, guideOn: !!G.guideOn,
+        glowTools: document.querySelectorAll('#dock .toolBtn.glow').length,
+        lastToast: $('toast').textContent
       };
     },
+    world: function () {
+      const pb = new THREE.Box3().setFromObject(V.plate);
+      const bb = new THREE.Box3().setFromObject(V.boardMesh);
+      return {
+        topY: TOP_Y, tilt: TILT, plateRotX: +V.griddleGroup.rotation.x.toFixed(4),
+        plateMinY: +pb.min.y.toFixed(4), plateMaxY: +pb.max.y.toFixed(4),
+        plateMinX: +pb.min.x.toFixed(3), plateMaxX: +pb.max.x.toFixed(3), plateMinZ: +pb.min.z.toFixed(3), plateMaxZ: +pb.max.z.toFixed(3),
+        boardMinY: +bb.min.y.toFixed(4), boardMaxY: +bb.max.y.toFixed(4),
+        boardMinX: +bb.min.x.toFixed(3), boardMaxX: +bb.max.x.toFixed(3), boardMinZ: +bb.min.z.toFixed(3), boardMaxZ: +bb.max.z.toFixed(3),
+        cam: { x: +camera.position.x.toFixed(3), y: +camera.position.y.toFixed(3), z: +camera.position.z.toFixed(3) },
+        look: { x: +camState.look.x.toFixed(3), y: +camState.look.y.toFixed(3), z: +camState.look.z.toFixed(3) }, fov: camera.fov,
+        ceilingVisible: !!(V.ceiling && V.ceiling.visible)
+      };
+    },
+    contact: function () {
+      const out = [];
+      for (const it of V.items) {
+        if (!it.landed || it.sent) continue;
+        const b = new THREE.Box3().setFromObject(it.group);
+        out.push({ type: it.type, slot: it.slotKey || null, state: it.state, bottomY: +b.min.y.toFixed(4), topY: +b.max.y.toFixed(4), delta: +(b.min.y - TOP_Y).toFixed(4), shadow: !!(it.shadow && it.shadow.visible) });
+      }
+      return out;
+    },
+    butters: function () {
+      // measure the puddle disc itself (bubbles are half-sunk domes around it)
+      return V.butters.map(function (b) { const bb = new THREE.Box3().setFromObject(b.g.children[0]); return { bottomY: +bb.min.y.toFixed(4), delta: +(bb.min.y - TOP_Y).toFixed(4) }; });
+    },
+    layerBoxes: function () {
+      const arr = [];
+      for (const L of V.layers) {
+        const b = new THREE.Box3().setFromObject(L.mesh);
+        arr.push({ type: L.type, bottom: +b.min.y.toFixed(4), top: +b.max.y.toFixed(4) });
+      }
+      arr.sort(function (a, b) { return a.bottom - b.bottom; });
+      let prev = null;
+      const out = [];
+      for (const it of arr) { out.push({ type: it.type, bottom: it.bottom, top: it.top, gap: prev == null ? null : +(it.bottom - prev).toFixed(4) }); prev = it.top; }
+      return out;
+    },
+    project: function (x, y, z) { const p = projectPoint(x, y, z); return { x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10, z: +(p.z * 0.5 + 0.5).toFixed(3) }; },
     point: function (name) {
       const P = {
         griddle: [-1.52, yOn(0.62) + 0.03, 0.62], egg: [SLOT.egg[0], yOn(SLOT.egg[1]) + 0.03, SLOT.egg[1]], board: [BOARD.x, 1.05, BOARD.z], wrapped: [BOARD.x, 1.14, BOARD.z],
@@ -2619,7 +2737,8 @@
       return { x: r.left, y: r.top, w: r.width, h: r.height, cx: r.left + r.width / 2, cy: r.top + r.height / 2 };
     },
     memos: function () { return MEMOS.slice(); },
-    save: save
+    save: save,
+    _setPaused: function (v) { G.paused = !!v; }   // QA capture helper: freeze gameplay without opening the pause modal
   };
 
   /* ---------------- boot ---------------- */
