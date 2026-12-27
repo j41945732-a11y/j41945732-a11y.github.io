@@ -898,6 +898,7 @@
     var plan = forcePlan; forcePlan = null;
     var cur = makeTraveler(state.day, state.no, plan, false);
     state.cur = cur;
+    state.pendingBribe = null;
     state.sel = null; state.selEl = null; state.lines = [];
     linesSvg.innerHTML = '';
     renderTraveler(cur);
@@ -914,6 +915,10 @@
   }
 
   function openBribe() {
+    var cur = state.cur;
+    if (!cur || cur.decided || cur.bribeResolved) return;
+    if (anyModalOpen()) { state.pendingBribe = cur; return; }
+    state.pendingBribe = null;
     sfx('swoosh');
     $('bribeModal').classList.remove('hidden');
   }
@@ -1043,6 +1048,7 @@
     if (state.phase !== 'playing') return;
     state.phase = 'summary';
     state.busy = false;
+    state.pendingBribe = null;
     setInspect(false); setFocus(null);
     clearTimeout(state.bribeTimer);
     $('bribeModal').classList.add('hidden');
@@ -1075,6 +1081,7 @@
   function gameOver() {
     state.phase = 'over';
     state.busy = false;
+    state.pendingBribe = null;
     setInspect(false); setFocus(null);
     clearTimeout(state.bribeTimer); clearTimeout(citTimer);
     state.citationPending = false;
@@ -1239,6 +1246,11 @@
     lastNow = now;
     var mo = anyModalOpen();
     if (mo !== lastModalOpen) { lastModalOpen = mo; if (linesSvg) linesSvg.style.display = mo ? 'none' : ''; }
+    if (state.pendingBribe && !mo) {
+      var pb = state.pendingBribe;
+      if (state.phase === 'playing' && state.cur === pb && !pb.decided && !pb.bribeResolved) openBribe();
+      else state.pendingBribe = null;
+    }
     if (state.phase === 'playing' && !anyModalOpen()) {
       state.timeLeft -= dt;
       if (state.timeLeft <= 0) {
@@ -1273,6 +1285,7 @@
     scale = sc;
     var wide = (vw / vh) > (390 / 844 + 0.06);
     document.body.classList.toggle('wide', wide);
+    document.documentElement.setAttribute('data-wide', wide ? 'true' : 'false');
     var tx = (vw - 390 * sc) / 2, ty = (vh - 844 * sc) / 2;
     var tf = 'translate(' + tx.toFixed(2) + 'px,' + ty.toFixed(2) + 'px) scale(' + sc.toFixed(4) + ')';
     stage.style.setProperty('--stf', tf);

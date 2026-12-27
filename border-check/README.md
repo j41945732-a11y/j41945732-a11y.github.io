@@ -67,7 +67,7 @@
 ## 조작 · 반응형
 
 - `touch-action: manipulation` + `user-scalable=no` + `gesturestart` 차단 → 더블탭 확대 없음.
-- `#stage`(390×844)를 `scale = min(vw/390, vh/844)`로 맞춰 항상 9:16 비율. 화면이 9:16보다 넓으면(데스크톱/태블릿) `body.wide`로 가운데 세로 부스 + 그림자.
+- `#stage`(390×844)를 `scale = min(vw/390, vh/844)`로 맞춰 항상 9:16 비율. 화면이 9:16보다 넓으면(데스크톱/태블릿) `body.wide` · `<html data-wide="true">`로 가운데 세로 부스 + 그림자.
 - 노치·홈 인디케이터: `env(safe-area-inset-top/bottom)`을 측정해 HUD 위 여백 · 도크 아래 여백으로 반영(창문 높이가 줄고 책상은 그대로).
 - 키보드(데스크톱): `1/Z` 거부, `2/X` 허가, `Space` 지적, `Esc` 닫기.
 
