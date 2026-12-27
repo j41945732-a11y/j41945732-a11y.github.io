@@ -60,7 +60,7 @@ html[data-wide="true"] #stage{
   background:radial-gradient(62% 34% at 50% 24%, rgba(255,66,42,.42), rgba(255,60,40,.12) 55%, transparent 76%), radial-gradient(80% 50% at 88% 63%, rgba(255,60,40,.22), transparent 70%);
   animation:sirenBreath 2.6s ease-in-out infinite;}
 @keyframes sirenBreath{0%,100%{opacity:.42;}50%{opacity:1;}}
-.titleMute{position:absolute; right:10px; top:calc(var(--sat) + 10px); width:34px; height:34px; border-radius:50%; z-index:6;
+.titleMute{position:absolute; right:10px; top:calc(var(--sat) + 10px); width:40px; height:40px; border-radius:50%; z-index:6;
   background:rgba(12,12,15,.66); border:1px solid rgba(255,255,255,.2); font-size:15px; display:flex; align-items:center; justify-content:center; box-shadow:0 2px 8px rgba(0,0,0,.5);}
 .titleWrap{position:absolute; left:0; right:0; top:calc(var(--sat) + 78px); padding:0 20px; display:flex; flex-direction:column; align-items:center; text-align:center; z-index:5;}
 .kicker{font-size:10.5px; font-weight:900; letter-spacing:.14em; color:#ffb3a6; background:rgba(60,12,8,.62); border:1px solid rgba(255,90,70,.5); padding:4px 11px; border-radius:20px; margin-bottom:14px; box-shadow:0 0 18px rgba(255,70,50,.25);}
@@ -83,11 +83,11 @@ html[data-wide="true"] #stage{
 .maker i{display:block; font-style:normal; font-size:9px; letter-spacing:.12em; color:#9a8d78; margin-top:3px; font-weight:800;}
 
 /* ================= HUD ================= */
-.hud{position:absolute; left:0; right:0; top:0; z-index:40; height:calc(42px + var(--sat)); padding:calc(var(--sat) + 4px) 6px 4px;
+.hud{position:absolute; left:0; right:0; top:0; z-index:40; height:calc(44px + var(--sat)); padding:calc(var(--sat) + 4px) 6px 4px;
   display:flex; align-items:center; gap:4px;
   background:linear-gradient(180deg, rgba(8,9,11,.97) 0%, rgba(11,12,15,.9) 100%);
   box-shadow:0 1px 0 rgba(255,255,255,.08), 0 3px 12px rgba(0,0,0,.6);}
-.hChip{height:30px; display:flex; align-items:center; gap:4px; padding:0 7px; border-radius:8px; white-space:nowrap; flex:none;
+.hChip{height:34px; display:flex; align-items:center; gap:4px; padding:0 7px; border-radius:8px; white-space:nowrap; flex:none;
   background:linear-gradient(180deg,#22252b,#131519); border:1px solid rgba(255,255,255,.11);
   box-shadow:inset 0 1px 0 rgba(255,255,255,.08), 0 2px 3px rgba(0,0,0,.5);
   font-weight:900; font-size:11px; color:#d8cfbd; font-variant-numeric:tabular-nums;}
@@ -95,7 +95,7 @@ html[data-wide="true"] #stage{
 .hChip i{font-style:normal; font-size:10px; color:#9d9484; font-weight:800;}
 .hChip span{font-size:13px; line-height:1;}
 .hSpacer{flex:1 1 auto; min-width:0;}
-.hBtn{flex:none; width:30px; height:30px; border-radius:8px; display:flex; align-items:center; justify-content:center; font-size:14px; line-height:1; position:relative;
+.hBtn{flex:none; width:36px; height:36px; border-radius:9px; display:flex; align-items:center; justify-content:center; font-size:15px; line-height:1; position:relative;
   background:linear-gradient(180deg,#282c32,#14161a); border:1px solid rgba(255,255,255,.13);
   box-shadow:inset 0 1px 0 rgba(255,255,255,.09), 0 2px 4px rgba(0,0,0,.45);}
 .hBtn:active{transform:translateY(1px);}
@@ -114,30 +114,32 @@ html[data-wide="true"] #stage{
 @keyframes urgentBlink{from{box-shadow:0 0 0 0 rgba(255,80,60,.0);}to{box-shadow:0 0 14px 2px rgba(255,80,60,.85);}}
 
 /* bunker hud */
-#hudBunker{gap:3px; padding-left:5px; padding-right:5px;}
-#hudBunker .dayChip{flex-direction:column; gap:0; padding:0 6px; height:30px; align-items:flex-start; justify-content:center; line-height:1; background:linear-gradient(180deg,#2c2e33,#16181c);}
+#hudBunker{gap:2px; padding-left:4px; padding-right:4px;}
+#hudBunker .dayChip{flex-direction:column; gap:0; padding:0 4px; height:34px; align-items:flex-start; justify-content:center; line-height:1; background:linear-gradient(180deg,#2c2e33,#16181c);}
 #hudBunker .dayChip span{font-size:8px; letter-spacing:.14em; color:#b7ad97; font-weight:900;}
 #hudBunker .dayChip .dayLine{display:flex; align-items:baseline; gap:1px; font-weight:900;}
 #hudBunker .dayChip b{font-size:15px; color:#fff3dc; line-height:1;}
-.meterChip{padding:0 5px; gap:3px; height:30px;}
-.meterChip .mbar{width:26px; height:7px; border-radius:4px; background:rgba(0,0,0,.55); border:1px solid rgba(255,255,255,.14); overflow:hidden; flex:none;}
+.meterChip{padding:0 4px; gap:2px; height:34px;}
+.meterChip .mbar{width:20px; height:7px; border-radius:4px; background:rgba(0,0,0,.55); border:1px solid rgba(255,255,255,.14); overflow:hidden; flex:none;}
+.hPrev{font-style:normal; font-size:9px; font-weight:900; color:#9fd6ff; margin-left:1px; letter-spacing:-.02em;}
+.foodChip .hPrev{color:#ffd27a;}
 .meterChip .mbar i{display:block; height:100%; width:50%; border-radius:3px; transition:width .35s ease;}
 .waterChip .mbar i{background:linear-gradient(90deg,#3d8fd8,#7cc8ff);}
 .foodChip .mbar i{background:linear-gradient(90deg,#c9861e,#ffca6a);}
 .heartChip .mbar i{background:linear-gradient(90deg,#c93a2c,#ff7d68);}
 .meterChip b{font-size:11px; min-width:14px; text-align:left;}
-#hudBunker .hBtn{width:26px; height:30px; font-size:13px;}
-#hudBunker .hBtn:first-of-type{margin-left:2px;}
+#hudBunker .hBtn{width:36px; height:34px; font-size:15px;}
+#hudBunker .hBtn:first-of-type{margin-left:1px;}
 
 /* ================= SCAVENGE ================= */
 #scrScav{z-index:3; background:#000;}
 #aptBg{filter:brightness(.88) saturate(1.04);}
 #scavPatches{position:absolute; inset:0; z-index:9; pointer-events:none;}
-.takenPatch{position:absolute; left:var(--px); top:var(--py); width:var(--pw); height:var(--ph); transform:translate(-50%,-50%);
-  border-radius:50%; pointer-events:none;
-  background:radial-gradient(ellipse at 50% 50%, rgba(16,13,12,.38) 0%, rgba(16,13,12,.24) 50%, rgba(16,13,12,0) 74%);
-  -webkit-backdrop-filter:blur(2.5px) grayscale(.92) brightness(.64); backdrop-filter:blur(2.5px) grayscale(.92) brightness(.64);
-  animation:patchIn .34s ease-out both;}
+.takenPatch{position:absolute; left:var(--px); top:var(--py); transform:translate(-50%,-50%);
+  border-radius:12px; padding:2px 6px; white-space:nowrap; pointer-events:none;
+  font-size:9px; font-weight:900; letter-spacing:-.02em; color:#e9ffe9;
+  background:rgba(20,52,30,.78); border:1px solid rgba(150,235,170,.64);
+  box-shadow:0 2px 6px rgba(0,0,0,.5); animation:patchIn .3s ease-out both;}
 @keyframes patchIn{from{opacity:0; transform:translate(-50%,-50%) scale(.7);}to{opacity:1; transform:translate(-50%,-50%) scale(1);}}
 #sirenVignette{position:absolute; inset:0; z-index:14; pointer-events:none; opacity:.55;
   background:radial-gradient(118% 86% at 50% 46%, transparent 58%, rgba(255,40,26,.34) 88%, rgba(255,50,30,.62) 100%);
@@ -145,22 +147,25 @@ html[data-wide="true"] #stage{
 @keyframes sirenVig{0%,100%{opacity:.28;}50%{opacity:.85;}}
 #sirenVignette.urgent{animation-duration:.5s;}
 #sirenVignette.urgent{background:radial-gradient(118% 86% at 50% 46%, transparent 46%, rgba(255,40,26,.46) 82%, rgba(255,60,34,.8) 100%);}
-#scavHint{position:absolute; left:50%; top:calc(var(--sat) + 50px); transform:translateX(-50%); z-index:20; white-space:nowrap;
+#scavHint{position:absolute; left:50%; top:calc(var(--sat) + 52px); transform:translateX(-50%); z-index:20; white-space:nowrap;
   font-size:10.5px; font-weight:900; color:#ffe7c2; background:rgba(10,9,10,.78); border:1px solid rgba(255,200,120,.45);
   padding:4px 11px; border-radius:16px; box-shadow:0 3px 10px rgba(0,0,0,.55); transition:opacity .4s ease; pointer-events:none;}
 #scavHint b{color:#ffbd5e;}
 #scavHint.fade{opacity:0;}
 
 #hotLayer{position:absolute; inset:0; z-index:10;}
-.hot{position:absolute; left:var(--x); top:var(--y); width:42px; height:42px; margin:-21px 0 0 -21px; border-radius:50%; display:flex; align-items:center; justify-content:center;}
-.hot .orb{position:absolute; inset:5px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:16.5px; line-height:1;
+.hot{position:absolute; left:var(--x); top:var(--y); width:46px; height:46px; margin:-23px 0 0 -23px; border-radius:50%; display:flex; align-items:center; justify-content:center;}
+.hot .orb{position:absolute; inset:4px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:18px; line-height:1;
   background:radial-gradient(circle at 36% 28%, #fff6cf 0%, #ffc352 52%, #d17014 100%); border:1.5px solid #2c1706;
   box-shadow:0 0 0 2px rgba(255,214,124,.6), 0 0 18px 4px rgba(255,165,54,.72), inset 0 -2px 4px rgba(120,50,0,.45);
   animation:orbPulse 1.55s ease-in-out infinite; transition:transform .18s ease, opacity .25s ease;}
 .hot .ring{position:absolute; inset:2px; border-radius:50%; border:2px solid rgba(255,208,116,.85); animation:ringOut 1.55s ease-out infinite; pointer-events:none;}
 .hot .lab{position:absolute; top:100%; left:50%; transform:translateX(-50%); margin-top:-5px; white-space:nowrap; pointer-events:none;
-  font-size:8.8px; font-weight:900; line-height:1.15; color:#fff1d4; background:rgba(11,9,8,.88); border:1px solid rgba(255,190,90,.55); padding:1.5px 5px; border-radius:7px; letter-spacing:-.02em;
+  font-size:9.6px; font-weight:900; line-height:1.15; color:#fff1d4; background:rgba(11,9,8,.88); border:1px solid rgba(255,190,90,.55); padding:2px 6px; border-radius:7px; letter-spacing:-.02em;
   box-shadow:0 2px 5px rgba(0,0,0,.5);}
+.hot.bagfull .orb{opacity:.8; filter:saturate(.35) brightness(.94); animation:none;}
+.hot.bagfull .ring{display:none;}
+.hot.bagfull .lab{color:#ffe7c2; background:rgba(11,9,8,.86); opacity:.96;}
 .hot.labTop .lab{top:auto; bottom:100%; margin-top:0; margin-bottom:-5px;}
 .hot:active .orb{transform:scale(.86);}
 .hot.taken{pointer-events:none;}
@@ -257,14 +262,14 @@ html[data-wide="true"] #stage{
 .stackChip b{font-size:10.5px; color:#fff5dd;}
 
 #clipboard{position:absolute; left:0; right:0; bottom:0; z-index:30; padding:0 4px calc(5px + var(--sab));}
-.board{position:relative; border-radius:17px 17px 10px 10px; padding:7px 7px 7px;
+.board{position:relative; border-radius:17px 17px 10px 10px; padding:5px 7px 5px;
   background:linear-gradient(180deg,#805e3d 0%,#5d4129 10%,#46301e 100%);
   box-shadow:0 -7px 20px rgba(0,0,0,.7), inset 0 1px 0 rgba(255,222,170,.32), inset 0 0 0 1.5px #291a0e;}
 .clipTop{position:absolute; left:50%; top:-9px; transform:translateX(-50%); width:74px; height:21px; border-radius:9px 9px 5px 5px; z-index:5;
   background:linear-gradient(180deg,#e2e2e2 0%,#9a9da2 32%,#585b60 68%,#2b2d31 100%); border:1.5px solid #17181b;
   box-shadow:0 3px 7px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.65);}
 .clipTop i{position:absolute; left:50%; top:5px; width:30px; height:6px; transform:translateX(-50%); border-radius:3px; background:#1f2023; box-shadow:inset 0 1px 1px rgba(255,255,255,.25);}
-.paper{position:relative; border-radius:9px 9px 7px 7px; padding:12px 11px 10px; color:var(--paperInk);
+.paper{position:relative; border-radius:9px 9px 7px 7px; padding:9px 11px 8px; color:var(--paperInk);
   background:linear-gradient(180deg,#f7efdb 0%,#efe3c8 100%);
   box-shadow:inset 0 0 20px rgba(120,90,50,.16), 0 1px 0 rgba(255,255,255,.65);}
 .paper::before{content:''; position:absolute; inset:0; border-radius:9px; pointer-events:none; opacity:.5;
@@ -272,13 +277,15 @@ html[data-wide="true"] #stage{
 .logRow{position:relative; display:flex; justify-content:space-between; align-items:center; margin-bottom:2px;}
 .dayTag{font-size:10.3px; font-weight:900; letter-spacing:.05em; color:#7c4a13; background:rgba(196,126,44,.2); padding:1px 7px; border-radius:6px;}
 .noiseTag{font-size:9.3px; font-weight:900; color:#6d5a3c; letter-spacing:.01em;}
-.noiseTag.hot{color:#b02a1a;}
+.noiseTag.loud{color:#b02a1a;}
+.morningSum{position:relative; margin:0 0 3px; padding:2px 6px; border-radius:6px; background:rgba(196,126,44,.16); border-left:3px solid #b77b2c; font-size:9.8px; font-weight:900; color:#5a3a12; line-height:1.32; word-break:keep-all;}
 .morningLog{position:relative; font-size:11.2px; line-height:1.36; font-weight:700; color:#3c2f1f; margin-bottom:5px; word-break:keep-all;}
 .evBox{position:relative; border-top:1.5px dashed rgba(62,42,20,.32); padding-top:6px; margin-bottom:5px;}
 .evTitle{font-size:15.5px; font-weight:900; letter-spacing:-.025em; line-height:1.24; margin-bottom:2px; word-break:keep-all;}
 .evDesc{font-size:10.7px; font-weight:700; color:#5c472d; line-height:1.33; margin-bottom:5px; word-break:keep-all;}
 .evChoices{display:grid; grid-template-columns:1fr 1fr; gap:6px;}
 .evChoices.one{grid-template-columns:1fr;}
+.evChoices.one .evChoice{min-height:36px; padding:4px 5px;}
 .evChoice{min-height:39px; padding:5px 5px; border-radius:8px; font-size:13px; font-weight:900; color:#241c12; line-height:1.18; letter-spacing:-.02em; word-break:keep-all;
   background:linear-gradient(180deg,#e6dac0 0%,#cdbb97 100%); border:1.5px solid #2a1e12;
   box-shadow:0 3px 0 #8b795b, inset 0 1px 0 rgba(255,255,255,.6);}
@@ -288,15 +295,22 @@ html[data-wide="true"] #stage{
 .evResult.bad{border-left-color:#c0452f; background:rgba(170,60,40,.12);}
 .evResult.good{border-left-color:#3d9455; background:rgba(60,140,80,.12);}
 @keyframes resIn{from{opacity:0; transform:translateY(4px);}to{opacity:1; transform:none;}}
-.expRow{display:flex; align-items:center; gap:4px; margin:4px 0; flex-wrap:wrap;}
+.expRow{display:flex; align-items:center; gap:4px; margin:2px 0; flex-wrap:wrap;}
 .expLab{font-size:9.3px; font-weight:900; color:#755c39; letter-spacing:.02em; margin-right:1px; flex:none;}
 .chipSel{height:26px; padding:0 9px; border-radius:13px; font-size:11.3px; font-weight:900; color:#33271a; background:rgba(255,252,240,.55); border:1.5px solid rgba(60,42,20,.4);}
 .chipSel.on{background:linear-gradient(180deg,#4f95d8,#2b6bab); border-color:#173f67; color:#fff; box-shadow:inset 0 1px 0 rgba(255,255,255,.45);}
 .chipSel.g.on{background:linear-gradient(180deg,#5aa86a,#2f7a42); border-color:#1a4a27; color:#fff;}
 .chipSel:disabled{opacity:.35;}
-.expBtns{display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-top:5px;}
+.expBtns{display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-top:3px;}
 .rationBox{position:relative; border-top:1.5px dashed rgba(62,42,20,.32); padding-top:5px; margin-bottom:6px;}
-.rationHead{display:flex; justify-content:space-between; align-items:center; font-size:10px; font-weight:900; color:#5c4628; margin-bottom:4px; letter-spacing:-.01em;}
+.rationHead{display:flex; justify-content:space-between; align-items:center; font-size:10px; font-weight:900; color:#5c4628; margin-bottom:3px; letter-spacing:-.01em;}
+.rationHead .rTip{font-style:normal; font-weight:800; color:#8d7755;}
+.rationQuick{display:flex; align-items:center; gap:3px; margin:0 0 2px;}
+.qBtn{height:26px; padding:0 7px; border-radius:7px; font-size:9.8px; font-weight:900; color:#4a361d; background:rgba(255,252,240,.62); border:1.5px solid rgba(60,42,20,.4); white-space:nowrap; flex:none;}
+.qBtn:active{transform:scale(.95);}
+.qBtn.on{background:linear-gradient(180deg,#4f95d8,#2b6bab); border-color:#173f67; color:#fff; box-shadow:inset 0 1px 0 rgba(255,255,255,.45);}
+.qBtn[data-all="f"].on{background:linear-gradient(180deg,#f0a43c,#c8781a); border-color:#6b420c; color:#fff;}
+.rationPreview{font-size:8.8px; font-weight:900; color:#6a5232; margin-left:auto; text-align:right; line-height:1.2; word-break:keep-all;}
 .rationHead .rSupply{font-size:9.6px; color:#6e5838; display:flex; align-items:center; gap:2px;}
 .rationHead .rSupply i{font-style:normal; font-size:10.5px; margin-left:3px; line-height:1;}
 .rationHead .rSupply b{color:#221810; font-size:11px;}
@@ -305,7 +319,7 @@ html[data-wide="true"] #stage{
 .rations.solo{grid-template-columns:1fr;}
 .pcard{border-radius:8px; background:rgba(255,253,242,.62); border:1.5px solid rgba(74,52,26,.28); padding:3px 4px 4px; min-width:0;}
 .pcard.busy{opacity:.72;}
-.pcard.down{opacity:.5; filter:grayscale(.6);}
+.pcard.down{opacity:.82; filter:grayscale(.25); border-style:dashed; border-color:#b9584a;}
 .pTop{display:flex; align-items:center; gap:3px; margin-bottom:2px; min-width:0;}
 .pTop .nm{font-size:10.4px; font-weight:900; color:#20180e; flex:none;}
 .pTop .st{font-size:8.4px; font-weight:900; padding:0 4px; border-radius:5px; background:#d7e8d1; color:#1f5a2e; white-space:nowrap; margin-left:auto; overflow:hidden; text-overflow:ellipsis;}
@@ -316,13 +330,14 @@ html[data-wide="true"] #stage{
 .pBar{height:4px; border-radius:2px; background:rgba(60,40,20,.18); overflow:hidden; margin-bottom:3px;}
 .pBar i{display:block; height:100%; background:linear-gradient(90deg,#5fb653,#a4d666); border-radius:2px; transition:width .35s ease;}
 .pBar i.low{background:linear-gradient(90deg,#d4573a,#f0905a);}
-.pBtns{display:flex; gap:3px;}
-.rt{flex:1 1 0; height:26px; border-radius:6px; border:1.5px solid rgba(50,35,15,.38); background:rgba(255,255,255,.4); font-size:12.5px; display:flex; align-items:center; justify-content:center; gap:1px; color:#43331c; min-width:0;}
+.pBtns{display:flex; gap:4px;}
+.rt{flex:1 1 0; height:32px; border-radius:7px; border:1.5px solid rgba(50,35,15,.38); background:rgba(255,255,255,.4); font-size:14px; display:flex; align-items:center; justify-content:center; gap:1px; color:#43331c; min-width:0;}
 .rt:active{transform:scale(.95);}
 .rt.w.on{background:linear-gradient(180deg,#84c8f7,#3a8fd6); border-color:#1d5a8b; box-shadow:inset 0 1px 0 rgba(255,255,255,.55);}
 .rt.f.on{background:linear-gradient(180deg,#ffd06f,#e6921f); border-color:#86530e; box-shadow:inset 0 1px 0 rgba(255,255,255,.55);}
-.rt.med{flex:0 0 26px; font-size:11px; opacity:.32; filter:grayscale(.8);}
+.rt.med{flex:0 0 32px; font-size:13px; opacity:.32; filter:grayscale(.8);}
 .rt.med.need{opacity:1; filter:none; background:linear-gradient(180deg,#ffb1a0,#ef6d57); border-color:#8c2a1a; animation:medPulse 1.2s ease-in-out infinite;}
+.rt.med.on{opacity:1; filter:none; background:linear-gradient(180deg,#ffb59f,#e85a42); border-color:#8c2a1a; box-shadow:inset 0 1px 0 rgba(255,255,255,.5); animation:none;}
 .rt:disabled{opacity:.28 !important; filter:grayscale(.7); animation:none;}
 @keyframes medPulse{0%,100%{box-shadow:0 0 0 0 rgba(239,100,80,.0);}50%{box-shadow:0 0 0 3px rgba(239,100,80,.35);}}
 .nextBtn{width:100%; height:42px; border-radius:9px; font-size:15.5px; font-weight:900; letter-spacing:.02em; display:flex; align-items:center; justify-content:center; gap:6px;
@@ -362,6 +377,31 @@ html[data-wide="true"] #stage{
 .endBtns{display:flex; flex-direction:column; gap:7px;}
 .endBtns .bigBtn{height:48px; font-size:16px;}
 .linkBtn{font-size:12px; font-weight:900; color:#bfb4a0; padding:7px; text-decoration:underline; text-underline-offset:3px;}
+
+/* gallery */
+.galCard{max-height:100%; overflow:auto; text-align:left;}
+.galHead{display:flex; align-items:center; gap:6px; margin-bottom:8px;}
+.galHead b{font-size:17px; font-weight:900; color:#fff3df; flex:1;}
+.galHead span{font-size:11px; font-weight:900; color:#ffcf8a; margin-right:4px;}
+.galList{display:flex; flex-direction:column; gap:6px; margin-bottom:10px;}
+.galItem{display:flex; gap:8px; align-items:flex-start; padding:8px; border-radius:10px; background:rgba(255,255,255,.045); border:1px solid rgba(255,255,255,.09);}
+.galItem.got{border-color:rgba(255,190,90,.42); background:rgba(255,190,90,.1);}
+.galItem.locked{opacity:.85;}
+.galItem .gi{font-size:24px; line-height:1; flex:none; width:30px; text-align:center; filter:grayscale(1); opacity:.5;}
+.galItem.got .gi{filter:none; opacity:1;}
+.galItem .gTxt{min-width:0;}
+.galItem .gTxt b{display:block; font-size:13px; font-weight:900; color:#fff3dc;}
+.galItem .gTxt em{display:inline-block; font-style:normal; font-size:9px; font-weight:900; color:#ffcf8a; margin:1px 0 2px;}
+.galItem .gTxt p{margin:0; font-size:10.5px; line-height:1.4; font-weight:700; color:#c9c0ad; word-break:keep-all;}
+.galItem.got .gTxt p{color:#d9d0bd;}
+.eg:active{transform:scale(.93);}
+
+/* evac confirm */
+.evacCard{text-align:center;}
+.evacTitle{font-size:18px; font-weight:900; color:#fff3df; margin-bottom:8px;}
+.evacMsg{font-size:13px; font-weight:800; line-height:1.55; color:#e6d9c2; background:rgba(255,190,90,.1); border:1px solid rgba(255,190,90,.3); border-radius:10px; padding:9px 10px; margin-bottom:12px; word-break:keep-all;}
+.evacMsg b{color:#ffcf8a;}
+.evacBtns{display:flex; flex-direction:column; gap:7px;}
 
 /* pause */
 .pauseCard{text-align:center;}
@@ -415,8 +455,9 @@ html[data-wide="true"] #stage{
         <h1 class="gameTitle">15층에서<br><span>지하 2층까지</span></h1>
         <div class="subPill">60초 대피 · 60일 지하주차장 생존</div>
         <div class="titleBtns">
-          <button id="btnNew" class="bigBtn primary">🕯 새 게임 시작</button>
+          <button id="btnNew" class="bigBtn primary">▶ 새 게임 시작</button>
           <button id="btnContinue" class="bigBtn ghost hidden">▶ 이어하기<span id="contInfo"></span></button>
+          <button id="btnGallery" class="bigBtn ghost" style="height:48px;">📖 엔딩 도감<span id="galInfo">0/6 해금</span></button>
         </div>
         <div class="howto">무너지는 15층 집에서 <b>6칸 가방</b>에 챙길 것만 담고,<br>지하 2층 주차장에서 <b>60일</b>을 버텨라.</div>
       </div>
@@ -432,7 +473,7 @@ html[data-wide="true"] #stage{
       <div id="scavHint">👆 아이템을 탭해 가방에 담아라! <b>6칸이 한계</b></div>
       <header class="hud" id="hudScav">
         <div class="hChip bagChip" id="bagChip"><span>🎒</span><b id="hudBag">0/6</b></div>
-        <div class="hChip timerChip" id="timerChip"><span>🚨</span><b id="hudTimer" class="mono">00:60</b></div>
+        <div class="hChip timerChip" id="timerChip"><span>🚨</span><b id="hudTimer" class="mono">01:00</b></div>
         <button class="hBtn" id="btnScavMemo" aria-label="메모">📝<em id="memoBadge1" class="hidden">0</em></button>
         <button class="hBtn" id="btnScavMute" aria-label="소리">🔊</button>
         <button class="hBtn" id="btnScavPause" aria-label="일시정지">⏸</button>
@@ -454,8 +495,8 @@ html[data-wide="true"] #stage{
       <div id="chillFrost"></div>
       <header class="hud" id="hudBunker">
         <div class="hChip dayChip"><span>DAY</span><div class="dayLine"><b id="hudDay">1</b><i>/60</i></div></div>
-        <div class="hChip meterChip waterChip" id="chipWater"><span>💧</span><div class="mbar"><i id="barWater"></i></div><b id="numWater">0</b></div>
-        <div class="hChip meterChip foodChip" id="chipFood"><span>🍜</span><div class="mbar"><i id="barFood"></i></div><b id="numFood">0</b></div>
+        <div class="hChip meterChip waterChip" id="chipWater"><span>💧</span><div class="mbar"><i id="barWater"></i></div><b id="numWater">0</b><em class="hPrev" id="prevWater"></em></div>
+        <div class="hChip meterChip foodChip" id="chipFood"><span>🍜</span><div class="mbar"><i id="barFood"></i></div><b id="numFood">0</b><em class="hPrev" id="prevFood"></em></div>
         <div class="hChip meterChip heartChip" id="chipHeart"><span>❤️</span><div class="mbar"><i id="barHeart"></i></div><b id="numHeart">70</b></div>
         <button class="hBtn" id="btnBkMemo" aria-label="메모">📝<em id="memoBadge2" class="hidden">0</em></button>
         <button class="hBtn" id="btnBkMute" aria-label="소리">🔊</button>
@@ -463,9 +504,9 @@ html[data-wide="true"] #stage{
       </header>
       <div id="gearStrip"></div>
       <div id="famPills">
-        <div class="fpill" id="pill_mom" style="left:30%; top:42.4%"><i class="dot"></i><b>엄마</b><span>정상</span></div>
-        <div class="fpill" id="pill_me" style="left:58.5%; top:37.6%"><i class="dot"></i><b>나</b><span>정상</span></div>
-        <div class="fpill" id="pill_sis" style="left:75.5%; top:42.2%"><i class="dot"></i><b>동생</b><span>정상</span></div>
+        <div class="fpill" id="pill_mom" style="left:30%; top:39.8%"><i class="dot"></i><b>엄마</b><span>정상</span></div>
+        <div class="fpill" id="pill_me" style="left:58.5%; top:35%"><i class="dot"></i><b>나</b><span>정상</span></div>
+        <div class="fpill" id="pill_sis" style="left:75.5%; top:39.6%"><i class="dot"></i><b>동생</b><span>정상</span></div>
       </div>
       <div id="stackChips">
         <div class="stackChip" id="stackWater" style="left:11.5%; top:51.2%"><span>💧</span><b>0</b></div>
@@ -477,10 +518,16 @@ html[data-wide="true"] #stage{
         <div class="board">
           <div class="paper">
             <div class="logRow"><span class="dayTag" id="clipDay">DAY 1 일지</span><span class="noiseTag" id="clipNoise">🔇 소음 0</span></div>
+            <div class="morningSum hidden" id="morningSum"></div>
             <div class="morningLog" id="morningLog"></div>
             <div class="evBox" id="evBox"></div>
             <div class="rationBox" id="rationBox">
-              <div class="rationHead"><span>오늘의 배급 <i style="font-style:normal;font-weight:800;color:#8d7755;">— 토글 후 다음 날</i></span><span class="rSupply"><i>💧</i><b id="rWater">0</b><i>🍜</i><b id="rFood">0</b><i>⛑️</i><b id="rMed">0</b><em>남음</em></span></div>
+              <div class="rationHead"><span>오늘의 배급 <i class="rTip">· ON = 오늘 밤 배급</i></span><span class="rSupply"><i>💧</i><b id="rWater">0</b><i>🍜</i><b id="rFood">0</b><i>⛑️</i><b id="rMed">0</b><em>남음</em></span></div>
+              <div class="rationQuick">
+                <button class="qBtn" id="btnAllWater" data-all="w" aria-pressed="false">💧 전원 물</button>
+                <button class="qBtn" id="btnAllFood" data-all="f" aria-pressed="false">🍜 전원 라면</button>
+                <span class="rationPreview" id="rationPreview"></span>
+              </div>
               <div class="rations" id="rationCards"></div>
             </div>
             <button id="btnNextDay" class="nextBtn" disabled>🌙 다음 날 →</button>
@@ -501,8 +548,29 @@ html[data-wide="true"] #stage{
       <div class="endBadges" id="endBadges"></div>
       <div class="endGallery" id="endGallery"></div>
       <div class="endBtns">
-        <button id="btnEndRetry" class="bigBtn primary">🕯 다시 시작</button>
+        <button id="btnEndRetry" class="bigBtn primary">🔄 다시 시작</button>
         <button id="btnEndTitle" class="linkBtn">타이틀로 돌아가기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= GALLERY ================= -->
+  <div id="mdGallery" class="modal hidden">
+    <div class="card galCard">
+      <div class="galHead"><b>📖 엔딩 도감</b><span id="galCount">0/6</span><button id="btnGalClose" class="memoClose" aria-label="닫기">✕</button></div>
+      <div class="galList" id="galList"></div>
+      <button id="btnGalClose2" class="pbtn primary" style="width:100%;">닫기</button>
+    </div>
+  </div>
+
+  <!-- ================= EVAC CONFIRM ================= -->
+  <div id="mdEvac" class="modal hidden">
+    <div class="card evacCard">
+      <div class="evacTitle">🚪 지하 2층으로 내려갑니다</div>
+      <div class="evacMsg" id="evacMsg"></div>
+      <div class="evacBtns">
+        <button id="btnEvacConfirm" class="pbtn primary">대피하기</button>
+        <button id="btnEvacCancel" class="pbtn">돌아가기</button>
       </div>
     </div>
   </div>
@@ -534,6 +602,6 @@ html[data-wide="true"] #stage{
     </div>
   </div>
 </div>
-<script src="b2-shelter.js"></script>
+<script src="b2-shelter.js?v=20261228-v2"></script>
 </body>
 </html>

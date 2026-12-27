@@ -16,6 +16,39 @@ function rint(a, b) { return a + Math.floor(rnd() * (b - a + 1)); }
 function pad2(n) { return String(n).padStart(2, '0'); }
 function $(id) { return document.getElementById(id); }
 
+/* Korean particle helper — josa('엄마', 'ga') → '엄마가', josa('나', 'ga') → '내가' */
+function hasBatchim(word) {
+  if (!word) return false;
+  var c = String(word).charCodeAt(word.length - 1);
+  if (c < 0xAC00 || c > 0xD7A3) return false;
+  return ((c - 0xAC00) % 28) !== 0;
+}
+function hasRieulBatchim(word) {
+  if (!word) return false;
+  var c = String(word).charCodeAt(word.length - 1);
+  if (c < 0xAC00 || c > 0xD7A3) return false;
+  return ((c - 0xAC00) % 28) === 8;
+}
+var JOSA_PAIRS = { ga: ['가', '이'], neun: ['는', '은'], reul: ['를', '을'], wa: ['와', '과'] };
+function josa(word, kind) {
+  word = String(word == null ? '' : word);
+  if (word === '나') {
+    if (kind === 'ga') return '내가';
+    if (kind === 'neun') return '나는';
+    if (kind === 'reul') return '나를';
+    if (kind === 'wa') return '나와';
+    if (kind === 'ro') return '나로';
+    if (kind === 'eui') return '내';
+  }
+  if (kind === 'eui') return word + '의';
+  if (kind === 'do') return word + '도';
+  if (kind === 'man') return word + '만';
+  if (kind === 'ro') return word + ((hasBatchim(word) && !hasRieulBatchim(word)) ? '으로' : '로');
+  var pair = JOSA_PAIRS[kind];
+  if (!pair) return word + kind;
+  return word + (hasBatchim(word) ? pair[1] : pair[0]);
+}
+
 var SAVE_KEY = 'b2_shelter_save_v1';
 var MEMO_KEY = 'b2_shelter_memos_v1';
 var END_KEY = 'b2_shelter_endings_v1';
@@ -28,13 +61,13 @@ function storeDel(k) { try { window.localStorage.removeItem(k); } catch (e) { /*
 var ITEMS = {
   water:      { name: '생수 6병',     short: '생수',     ico: '💧', desc: '💧 물 +4',        x: 42.8, y: 55.8, pw: 12.4, ph: 8.4 },
   ramen:      { name: '라면 한 박스', short: '라면',     ico: '🍜', desc: '🍜 식량 +4',      x: 50.2, y: 41.4, pw: 10.4, ph: 7.6 },
-  radio:      { name: '휴대용 라디오', short: '라디오',   ico: '📻', desc: '구조 신호·예보',   x: 43.8, y: 47.0, pw: 8.6,  ph: 5.2 },
-  medkit:     { name: '구급함',       short: '구급함',   ico: '⛑️', desc: '부상·질병 치료',   x: 56.9, y: 35.3, pw: 7.2,  ph: 4.6 },
+  radio:      { name: '휴대용 라디오', short: '라디오',   ico: '📻', desc: '구조 신호·예보',   x: 45.2, y: 48.3, pw: 8.6,  ph: 5.2 },
+  medkit:     { name: '구급함',       short: '구급함',   ico: '⛑️', desc: '부상·질병 치료',   x: 56.9, y: 35.3, pw: 7.2,  ph: 4.6, lab: 'top' },
   flashlight: { name: '손전등',       short: '손전등',   ico: '🔦', desc: '탐험·침입자 대비', x: 76.6, y: 43.9, pw: 7.6,  ph: 4.4 },
   powerbank:  { name: '보조배터리',   short: '배터리',   ico: '🔋', desc: '라디오·구조 교신', x: 20.2, y: 57.4, pw: 7.0,  ph: 5.2 },
-  tape:       { name: '청테이프',     short: '청테이프', ico: '🩹', desc: '환풍기·누수 봉쇄', x: 42.6, y: 36.4, pw: 6.2,  ph: 4.8, lab: 'top' },
-  blanket:    { name: '두꺼운 담요',   short: '담요',     ico: '🛌', desc: '저체온 방지·멘탈', x: 29.2, y: 51.6, pw: 9.2,  ph: 5.8 },
-  family:     { name: '가족 챙기기',   short: '가족',     ico: '👪', desc: '엄마·동생 동행',   x: 61.0, y: 50.0, pw: 0,    ph: 0 }
+  tape:       { name: '청테이프',     short: '청테이프', ico: '🩹', desc: '환풍기·누수 봉쇄', x: 42.6, y: 35.0, pw: 6.2,  ph: 4.8, lab: 'top' },
+  blanket:    { name: '두꺼운 담요',   short: '담요',     ico: '🛌', desc: '저체온 방지·멘탈', x: 30.5, y: 50.4, pw: 9.2,  ph: 5.8, lab: 'top' },
+  family:     { name: '가족 챙기기',   short: '가족',     ico: '👪', desc: '엄마·동생 동행',   x: 61.0, y: 50.6, pw: 0,    ph: 0 }
 };
 var ITEM_ORDER = ['water', 'ramen', 'radio', 'medkit', 'flashlight', 'powerbank', 'tape', 'blanket', 'family'];
 var BAG_MAX = 6;
@@ -50,26 +83,32 @@ var MEMBER_ORDER = ['mom', 'me', 'sis'];
 var ENDINGS = {
   rescue: {
     ico: '🚁', sub: '해피 엔딩', cls: '', title: '구조대 구출',
+    hint: '라디오 구조 신호 6/6을 채우면 다음 날 아침 구출',
     text: '라디오에서 들린 마지막 좌표. 새벽, 지상에서 헬기 소리가 가까워졌다. 밧줄이 내려오고 엄마가 먼저 동생을 안아 올렸다. 15층에서 시작된 밤이, 마침내 끝났다.'
   },
   day60: {
     ico: '🌅', sub: '생존자', cls: '', title: '60일 완주',
+    hint: 'DAY 60 아침까지 살아남기',
     text: 'DAY 60. 지하 2층의 60번째 아침이 밝았다. 세상은 아직 조용하지 않지만, 우리는 살아 있다. 랜턴 불꽃이 어제보다 조금 더 밝아 보인다.'
   },
   community: {
     ico: '🤝', sub: '히든 엔딩', cls: 'hidden-e', title: '아파트 공동체',
+    hint: 'DAY 60 + 가족 모두 생존 + 이웃 4명 이상 + 멘탈 70 이상',
     text: '우리는 혼자 살아남지 않았다. 나눈 약, 나눈 물, 나눈 라면. 60일째 아침, 802호와 803호의 문이 나란히 열리고 지하 주차장에 웃음소리가 퍼진다.'
   },
   collapse: {
     ico: '💧', sub: '배드 엔딩', cls: 'bad', title: '갈증 · 식량 고갈',
+    hint: '물·식량이 떨어져 가족 모두 쓰러지면',
     text: '물통이 비었고, 라면 상자는 오래전에 바닥을 보였다. 랜턴 불꽃이 흔들리다 꺼졌다. 차가운 콘크리트 위로 마지막 숨소리가 잦아든다.'
   },
   door: {
     ico: '🚪', sub: '배드 엔딩', cls: 'bad', title: '문을 잘못 열었다',
+    hint: '소음이 높을 때 손전등 없이 문을 열면',
     text: '문 밖에 있던 건 이웃이 아니었다. 손전등도 없이 열린 철문 틈으로 낯선 그림자가 밀고 들어왔다. 다시는 문이 열리지 않았다.'
   },
   cold: {
     ico: '❄️', sub: '배드 엔딩', cls: 'bad', title: '저체온 · 질병',
+    hint: '한기·질병·부상을 방치해 가족 모두 쓰러지면',
     text: '담요도 구급함도 없이 한파와 열을 그냥 지나쳤다. 입김이 하얗게 굳고, 가족의 손이 차갑게 식어간다. 지하 2층은 끝내 봄을 보지 못했다.'
   }
 };
@@ -84,7 +123,7 @@ function baseState() {
   return { v: 1, screen: 'title', phase: 0, muted: false, scav: newScavState(), b: null, ending: null };
 }
 function mkMem() {
-  return { hp: 100, thirst: 0, hunger: 0, sick: 0, injured: 0, busy: false, alive: true, cause: null, diedSeq: 0 };
+  return { hp: 100, thirst: 0, hunger: 0, sick: 0, injured: 0, busy: false, alive: true, down: false, cause: null, diedSeq: 0 };
 }
 
 function saveGame() {
@@ -282,14 +321,24 @@ function toast(msg, cls) {
 function renderHotspots() {
   var layer = $('hotLayer');
   var picked = S.scav.picked || [];
+  var full = S.scav.bag.length >= BAG_MAX;
   var html = '';
   ITEM_ORDER.forEach(function (id) {
     var it = ITEMS[id];
     var taken = picked.indexOf(id) !== -1;
-    html += '<button class="hot' + (it.lab === 'top' ? ' labTop' : '') + (taken ? ' taken' : '') + '" data-item="' + id + '" style="--x:' + it.x + '%; --y:' + it.y + '%" aria-label="' + it.name + '">' +
+    html += '<button class="hot' + (it.lab === 'top' ? ' labTop' : '') + (taken ? ' taken' : (full ? ' bagfull' : '')) + '" data-item="' + id + '" style="--x:' + it.x + '%; --y:' + it.y + '%" aria-label="' + it.name + '">' +
       '<span class="ring"></span><span class="orb">' + it.ico + '</span><span class="lab">' + it.name + '</span><span class="chk">✓</span></button>';
   });
   layer.innerHTML = html;
+}
+function updateBagFullState() {
+  if (!S || !S.scav) return;
+  var full = S.scav.bag.length >= BAG_MAX;
+  var hots = $('hotLayer').querySelectorAll('.hot');
+  for (var i = 0; i < hots.length; i++) {
+    var el = hots[i];
+    el.classList.toggle('bagfull', full && !el.classList.contains('taken'));
+  }
 }
 
 function renderPatches() {
@@ -298,7 +347,7 @@ function renderPatches() {
   (S.scav.picked || []).forEach(function (id) {
     var it = ITEMS[id];
     if (!it.pw) return;
-    html += '<div class="takenPatch" data-item="' + id + '" style="--px:' + it.x + '%; --py:' + it.y + '%; --pw:' + it.pw + '%; --ph:' + it.ph + '%;"></div>';
+    html += '<div class="takenPatch" data-item="' + id + '" style="--px:' + it.x + '%; --py:' + it.y + '%;">✓ ' + it.short + '</div>';
   });
   box.innerHTML = html;
 }
@@ -323,7 +372,7 @@ function renderTray(popIndex) {
 
 function updateScavTimer() {
   var t = Math.max(0, Math.ceil(S.scav.timeLeft));
-  var s = '00:' + pad2(t);
+  var s = pad2(Math.floor(t / 60)) + ':' + pad2(t % 60);
   var el = $('hudTimer');
   if (el.textContent !== s) el.textContent = s;
   var urgent = t <= 15;
@@ -364,14 +413,15 @@ function pickItem(id) {
   S.scav.picked.push(id);
   SND.grab();
   var hotEl = $('hotLayer').querySelector('[data-item="' + id + '"]');
-  if (hotEl) hotEl.classList.add('taken');
+  if (hotEl) { hotEl.classList.add('taken'); hotEl.classList.remove('bagfull'); }
   if (it.pw) {
     var p = document.createElement('div');
     p.className = 'takenPatch'; p.dataset.item = id;
     p.style.setProperty('--px', it.x + '%'); p.style.setProperty('--py', it.y + '%');
-    p.style.setProperty('--pw', it.pw + '%'); p.style.setProperty('--ph', it.ph + '%');
+    p.textContent = '✓ ' + it.short;
     $('scavPatches').appendChild(p);
   }
+  updateBagFullState();
   renderTray(S.scav.bag.length - 1);
   if (id === 'family') toast('👪 엄마·동생 챙김! 셋이 함께 대피한다');
   else toast(it.ico + ' ' + it.name + ' 챙김! ' + it.desc);
@@ -389,10 +439,39 @@ function dropItem(id) {
   if (hotEl) hotEl.classList.remove('taken');
   var patch = $('scavPatches').querySelector('[data-item="' + id + '"]');
   if (patch && patch.parentNode) patch.parentNode.removeChild(patch);
+  updateBagFullState();
   SND.drop();
   renderTray(-1);
   toast(ITEMS[id].ico + ' ' + ITEMS[id].name + ' 버림');
   saveGame();
+}
+
+function requestEvac() {
+  if (!S || S.screen !== 'scav' || P.evacuating) return;
+  var bag = S.scav.bag;
+  var empty = bag.length === 0;
+  var noFam = bag.indexOf('family') === -1;
+  if (!empty && !noFam) { evacuate(); return; }
+  var lines = [];
+  if (empty) lines.push('<b>가방이 비어 있습니다.</b><br>빈손으로 내려가면 식량·물 없이 체력 70으로 시작하고 멘탈이 10 떨어집니다.');
+  if (noFam) lines.push('<b>가족을 두고 혼자 내려갑니다.</b><br>엄마·동생을 두고 가면 멘탈이 35 떨어집니다.');
+  $('evacMsg').innerHTML = lines.join('<br><br>');
+  P.modal = 'evac';
+  $('mdEvac').classList.remove('hidden');
+  SND.click();
+}
+function cancelEvac() {
+  if (P.modal !== 'evac') return;
+  P.modal = null;
+  $('mdEvac').classList.add('hidden');
+  if (S && S.screen === 'scav') P.lastSec = Math.ceil(S.scav.timeLeft);
+  SND.click();
+}
+function confirmEvac() {
+  if (P.modal !== 'evac') return;
+  P.modal = null;
+  $('mdEvac').classList.add('hidden');
+  evacuate();
 }
 
 function evacuate() {
@@ -424,8 +503,14 @@ function scavTimeout() {
 
 /* ================================================================ BUNKER CORE */
 function membersOf(b) { return b.family ? ['mom', 'me', 'sis'] : ['me']; }
-function aliveList(b) { return membersOf(b).filter(function (w) { return b.mem[w].alive; }); }
+function aliveList(b) { return membersOf(b).filter(function (w) { return b.mem[w].alive && !b.mem[w].down; }); }
 function nm(w) { return MEMBERS[w] ? MEMBERS[w].name : w; }
+function nameGroup(list) {
+  if (!list || !list.length) return '';
+  var s = nm(list[0]);
+  if (list.length > 1) s += ' 외 ' + (list.length - 1) + '명';
+  return s;
+}
 function weakest(b) {
   var list = aliveList(b);
   if (!list.length) return 'me';
@@ -438,7 +523,7 @@ function weakest(b) {
 }
 function statusOf(b, w) {
   var m = b.mem[w];
-  if (!m.alive) return { key: 'down', label: '쓰러짐', cls: 'gray' };
+  if (!m.alive || m.down) return { key: 'down', label: '쓰러짐', cls: 'gray' };
   if (m.busy) return { key: 'busy', label: '탐험 중', cls: 'blue' };
   if (m.sick > 0) return { key: 'sick', label: '감기', cls: 'bad' };
   if (m.injured > 0) return { key: 'injured', label: '부상', cls: 'bad' };
@@ -449,17 +534,19 @@ function statusOf(b, w) {
 
 function collapseMember(w, cause) {
   var b = S.b; var m = b.mem[w];
-  if (!m || !m.alive) return;
-  m.alive = false; m.hp = 0; m.busy = false;
+  if (!m || !m.alive || m.down) return;
+  m.down = true; m.alive = true; m.hp = 0; m.busy = false;
   m.cause = cause || 'starve';
   b.deadSeq = (b.deadSeq || 0) + 1;
   m.diedSeq = b.deadSeq;
   b.morale = clamp(b.morale - 25, 0, 100);
+  if (!b.eventFallen) b.eventFallen = [];
+  if (b.eventFallen.indexOf(w) === -1) b.eventFallen.push(w);
 }
 function checkPartyCollapse() {
   var b = S.b; if (!b || !b.mem) return null;
   var list = membersOf(b).map(function (w) { return b.mem[w]; });
-  if (list.some(function (m) { return m.alive; })) return null;
+  if (list.some(function (m) { return m.alive && !m.down; })) return null;
   list.sort(function (a, c) { return (a.diedSeq || 0) - (c.diedSeq || 0); });
   var last = list[list.length - 1];
   if (b.chills > 0 || (last && (last.cause === 'cold' || last.cause === 'sick' || last.cause === 'injury'))) return 'cold';
@@ -468,7 +555,17 @@ function checkPartyCollapse() {
 
 /* H : action helper handed to event choices */
 var H = {
-  add: function (k, n) { if (n === undefined) n = 1; S.b[k] = clamp(S.b[k] + n, 0, 999); return n; },
+  _bonus: null,
+  add: function (k, n) {
+    if (n === undefined) n = 1;
+    var bonus = 0;
+    if (n > 0 && S.b.family && (k === 'water' || k === 'food')) {
+      bonus = Math.max(1, Math.round(n * 0.5));
+      if (H._bonus) H._bonus[k] = (H._bonus[k] || 0) + bonus;
+    }
+    S.b[k] = clamp(S.b[k] + n + bonus, 0, 999);
+    return n + bonus;
+  },
   morale: function (n) { S.b.morale = clamp(S.b.morale + n, 0, 100); },
   noise: function (n) { S.b.noise = clamp(S.b.noise + n, 0, 5); },
   radio: function (n) { S.b.radioProg = clamp(S.b.radioProg + n, 0, 6); },
@@ -478,6 +575,7 @@ var H = {
     var b = S.b;
     var list = (who === 'all') ? aliveList(b) : [who];
     list.forEach(function (w) {
+      if (who !== 'all') { var wm = b.mem[w]; if (!wm || !wm.alive || wm.down) return; }
       var m = b.mem[w]; if (!m || !m.alive) return;
       m.hp = clamp(m.hp - n, 0, 100);
       if (m.hp <= 0) collapseMember(w, cause || 'hurt');
@@ -485,11 +583,11 @@ var H = {
   },
   heal: function (who, n) {
     var b = S.b; var list = (who === 'all') ? aliveList(b) : [who];
-    list.forEach(function (w) { var m = b.mem[w]; if (m && m.alive) m.hp = clamp(m.hp + n, 0, 100); });
+    list.forEach(function (w) { var m = b.mem[w]; if (m && m.alive && !m.down) m.hp = clamp(m.hp + n, 0, 100); });
   },
-  sick: function (who, days) { var m = S.b.mem[who]; if (m && m.alive) m.sick = Math.max(m.sick, days || 3); },
-  injure: function (who, days) { var m = S.b.mem[who]; if (m && m.alive) m.injured = Math.max(m.injured, days || 4); },
-  cure: function (who) { var m = S.b.mem[who]; if (m) { m.sick = 0; m.injured = 0; } },
+  sick: function (who, days) { var m = S.b.mem[who]; if (m && m.alive && !m.down) m.sick = Math.max(m.sick, days || 3); },
+  injure: function (who, days) { var m = S.b.mem[who]; if (m && m.alive && !m.down) m.injured = Math.max(m.injured, days || 4); },
+  cure: function (who) { var m = S.b.mem[who]; if (m && m.alive && !m.down) { m.sick = 0; m.injured = 0; } },
   end: function (key) { S.pendingEndKey = key; }
 };
 
@@ -881,10 +979,10 @@ var EVENTS = [
     choices: [
       { t: '구급함으로 바로 치료', run: function () {
           var w = weakest(S.b);
-          if (S.b.meds > 0) { H.add('meds', -1); H.hurt(w, 8); return nm(w) + '의 상처를 씻고 붕대로 감았다. (⛑️ -1 · 체력 -8)'; }
-          H.injure(w, 4); H.hurt(w, 14, 'injury'); return '구급함이 없다… ' + nm(w) + '가 다리를 절뚝인다. (부상 · 체력 -14)';
+          if (S.b.meds > 0) { H.add('meds', -1); H.hurt(w, 8); return josa(nm(w), 'eui') + ' 상처를 씻고 붕대로 감았다. (⛑️ -1 · 체력 -8)'; }
+          H.injure(w, 4); H.hurt(w, 14, 'injury'); return '구급함이 없다… ' + josa(nm(w), 'ga') + ' 다리를 절뚝인다. (부상 · 체력 -14)';
         } },
-      { t: '그냥 참는다', run: function () { var w = weakest(S.b); H.injure(w, 4); H.hurt(w, 12, 'injury'); return nm(w) + '가 다리를 절뚝인다. (부상 · 체력 -12)'; } }
+      { t: '그냥 참는다', run: function () { var w = weakest(S.b); H.injure(w, 4); H.hurt(w, 12, 'injury'); return josa(nm(w), 'ga') + ' 다리를 절뚝인다. (부상 · 체력 -12)'; } }
     ]
   },
   {
@@ -1000,7 +1098,7 @@ var EVENTS = [
     desc: '포장이 살짝 찢어져 있다.',
     cond: function (b) { return b.day >= 4; },
     choices: [
-      { t: '먹어 본다', run: function () { var w = weakest(S.b); H.add('food', 2); H.hurt(w, 6); return '배는 불렀지만 ' + nm(w) + '의 속이 살짝 불편하다. (🍜 +2 · 체력 -6)'; } },
+      { t: '먹어 본다', run: function () { var w = weakest(S.b); H.add('food', 2); H.hurt(w, 6); return '배는 불렀지만 ' + josa(nm(w), 'eui') + ' 속이 살짝 불편하다. (🍜 +2 · 체력 -6)'; } },
       { t: '보관한다', run: function () { H.add('food', 1); return '찢어진 부분을 덜어내고 보관했다. (🍜 +1)'; } }
     ]
   },
@@ -1081,8 +1179,9 @@ function makeEvent(b, id) {
 /* ================================================================ BUNKER FLOW */
 function buildIntroLog(b, opts) {
   var t = [];
-  if (opts.timeout && b.water === 0 && b.food === 0 && !b.gear.radio && !b.gear.flashlight && !b.gear.blanket) {
-    t.push('⏰ 00:00! 사이렌이 끊기자마자 빈손으로 계단을 뛰어내렸다. 비상식량도 두고 왔다.');
+  if (b.flags && b.flags.emptyHand) {
+    if (opts.timeout) t.push('⏰ 00:00! 사이렌이 끊기자마자 빈손으로 계단을 뛰어내렸다. 비상식량도 두고 왔다. (체력 70 · 멘탈 -10)');
+    else t.push('빈 가방으로 지하 2층까지 뛰어내려왔다. 비상식량도 두고 왔다. (체력 70 · 멘탈 -10)');
   } else if (opts.timeout) {
     t.push('⏰ 00:00! 사이렌이 끊기며 계단으로 뛰어내려왔다. 숨이 턱끝까지 차오른다.');
   } else {
@@ -1104,44 +1203,115 @@ var FLAV = [
   '비상등이 희미하게 깜빡인다. 오늘도 무사히 지났다면 좋겠다.',
   '경사로 위로 바람이 휘파람처럼 불어 들어온다.'
 ];
+var EXTRA_THIRST = [
+  '자꾸 물병을 본다.',
+  '입술이 바짝 마른다.',
+  '목이 타는지 침을 삼킨다.'
+];
+var EXTRA_HUNGRY = [
+  '배에서 꾸르륵 소리가 난다. 식량이 아슬아슬하다.',
+  '누군가 배를 움켜쥐고 있다. 식량이 아슬아슬하다.',
+  '라면 냄새만 떠올려도 군침이 돈다. 식량이 아슬아슬하다.'
+];
+var EXTRA_GAINED = [
+  '어젯밤 배급이 잘 맞았다. 컨디션이 조금 올라왔다.',
+  '어젯밤 푹 잤다. 몸이 조금 가볍다.',
+  '어젯밤 배급 덕에 기운이 좀 돌아왔다.'
+];
+var EXTRA_CHILL = [
+  '숨을 쉴 때마다 입김이 하얗다. 한기가 가시지 않는다.',
+  '손끝이 곱아온다. 한기가 아직 남아 있다.'
+];
+function pickLine(b, key, arr) {
+  if (!b.lineRecent) b.lineRecent = {};
+  var hist = (b.lineRecent[key] || []).filter(function (i) { return i < arr.length; });
+  var pool = [];
+  for (var i = 0; i < arr.length; i++) if (hist.indexOf(i) === -1) pool.push(i);
+  if (!pool.length) { hist = []; for (var j = 0; j < arr.length; j++) pool.push(j); }
+  var idx = pool[Math.floor(rnd() * pool.length)];
+  hist.push(idx);
+  var keep = Math.min(2, arr.length - 1);
+  if (keep < 1) keep = 1;
+  while (hist.length > keep) hist.shift();
+  b.lineRecent[key] = hist;
+  return arr[idx];
+}
 function makeMorningLog(b, expRes, notes) {
   var parts = [];
   if (expRes) parts.push(expRes.txt);
-  else parts.push(FLAV[Math.floor(rnd() * FLAV.length)]);
+  else parts.push(pickLine(b, 'flav', FLAV));
   var extra = '';
   if (notes.fallen && notes.fallen.length) {
-    extra = '⚠ ' + notes.fallen.map(nm).join('·') + '가 끝내 쓰러졌다…';
+    extra = '⚠ ' + josa(nameGroup(notes.fallen), 'ga') + ' 끝내 쓰러졌다…';
   } else if (b.chills > 0) {
-    extra = '숨을 쉴 때마다 입김이 하얗다. 한기가 가시지 않는다.';
+    extra = pickLine(b, 'chill', EXTRA_CHILL);
   } else {
     var list = aliveList(b);
     var thirsty = list.filter(function (w) { return b.mem[w].thirst >= 1; });
     var hungry = list.filter(function (w) { return b.mem[w].hunger >= 2; });
-    if (thirsty.length) extra = nm(thirsty[0]) + (thirsty.length > 1 ? ' 외 ' + (thirsty.length - 1) + '명' : '') + '이 자꾸 물병을 본다.';
-    else if (hungry.length) extra = '배에서 꾸르륵 소리가 난다. 식량이 아슬아슬하다.';
-    else if (notes.gained) extra = '어젯밤 배급이 잘 맞았다. 컨디션이 조금 올라왔다.';
+    if (thirsty.length) extra = josa(nameGroup(thirsty), 'ga') + ' ' + pickLine(b, 'thirst', EXTRA_THIRST);
+    else if (hungry.length) extra = pickLine(b, 'hunger', EXTRA_HUNGRY);
+    else if (notes.gained) extra = pickLine(b, 'gained', EXTRA_GAINED);
   }
   if (extra) parts.push(extra);
   return parts.join(' ');
 }
 
+/* 예약 계산 — 실제 재고는 유지하고, 토글 ON 인원 수만큼만 예약 */
+function reserveCount(b, k) {
+  var n = 0;
+  var party = membersOf(b);
+  MEMBER_ORDER.forEach(function (w) {
+    if (party.indexOf(w) === -1) return;
+    var r = b.rations[w];
+    if (r && r[k]) n++;
+  });
+  return n;
+}
+function stockOf(b, k) { return k === 'w' ? b.water : (k === 'f' ? b.food : b.meds); }
+function availOf(b, k) { return stockOf(b, k) - reserveCount(b, k); }
+function canToggle(w, k) {
+  var b = S && S.b; var m = b && b.mem && b.mem[w];
+  if (!b || !m || !m.alive || m.busy) return false;
+  if (k === 'm') return !!(m.down || m.sick > 0 || m.injured > 0);
+  return true;
+}
 function autoRations() {
   var b = S.b;
-  MEMBER_ORDER.forEach(function (w) { b.rations[w] = { w: false, f: false }; });
-  var list = membersOf(b).filter(function (w) { return b.mem[w].alive && !b.mem[w].busy; });
-  var sw = list.slice().sort(function (a, c) {
+  MEMBER_ORDER.forEach(function (w) { b.rations[w] = { w: false, f: false, m: false }; });
+  var list = membersOf(b).filter(function (w) { return b.mem[w] && b.mem[w].alive && !b.mem[w].busy; });
+  // 1) 쓰러진 가족 — 구급함 + 물 + 라면 세트(재고 있을 때만 자동 예약)
+  list.forEach(function (w) {
+    var m = b.mem[w]; if (!m.down) return;
+    if (availOf(b, 'w') > 0) b.rations[w].w = true;
+    if (availOf(b, 'f') > 0) b.rations[w].f = true;
+    if (availOf(b, 'm') > 0) b.rations[w].m = true;
+  });
+  // 2) 물 — 갈증 있는 사람에게 자동 ON
+  list.slice().sort(function (a, c) {
     return (b.mem[c].thirst - b.mem[a].thirst) || (b.mem[a].hp - b.mem[c].hp);
+  }).forEach(function (w) {
+    var m = b.mem[w]; if (m.down) return;
+    if (availOf(b, 'w') > 0 && m.thirst >= 1) b.rations[w].w = true;
   });
-  sw.forEach(function (w) { if (b.water > 0 && b.mem[w].thirst >= 1) { b.rations[w].w = true; b.water--; } });
-  var sf = list.slice().sort(function (a, c) {
+  // 3) 라면 — 허기 2 이상인 사람에게 자동 ON
+  list.slice().sort(function (a, c) {
     return (b.mem[c].hunger - b.mem[a].hunger) || (b.mem[a].hp - b.mem[c].hp);
+  }).forEach(function (w) {
+    var m = b.mem[w]; if (m.down) return;
+    if (availOf(b, 'f') > 0 && m.hunger >= 2) b.rations[w].f = true;
   });
-  sf.forEach(function (w) { if (b.food > 0 && b.mem[w].hunger >= 2) { b.rations[w].f = true; b.food--; } });
+  // 4) 구급함 — 부상·질병(감기) 있는 사람에게 자동 ON
+  list.forEach(function (w) {
+    var m = b.mem[w]; if (m.down) return;
+    if ((m.sick > 0 || m.injured > 0) && availOf(b, 'm') > 0) b.rations[w].m = true;
+  });
 }
 
 function startBunker(bag, opts) {
   opts = opts || {};
   var has = function (k) { return bag.indexOf(k) !== -1; };
+  var emptyHand = bag.length === 0;
   SND.stopSiren(); SND.stopHeart();
   var b = {
     day: 1,
@@ -1150,22 +1320,25 @@ function startBunker(bag, opts) {
     meds: has('medkit') ? 2 : 0,
     batteries: has('powerbank') ? 2 : 0,
     tape: has('tape') ? 2 : 0,
-    gear: { radio: has('radio'), flashlight: has('flashlight'), blanket: has('blanket'), powerbank: has('powerbank') },
+    gear: { radio: has('radio'), flashlight: has('flashlight'), blanket: has('blanket'), powerbank: has('powerbank'), medkit: has('medkit') },
     family: has('family'),
     mem: { me: mkMem(), mom: mkMem(), sis: mkMem() },
     morale: has('family') ? 70 : 35,
     noise: 0, neighbors: 0, radioProg: 0, chills: 0, deadSeq: 0,
-    rations: { me: { w: false, f: false }, mom: { w: false, f: false }, sis: { w: false, f: false } },
-    pendingReturn: null, event: null, log: '',
-    recent: [], lastExpDay: 0, expCount: 0, lastRadioDay: -9,
-    flags: { timeout: !!opts.timeout, bonus: opts.bonus || 0, left: opts.left || 0, bag: bag.slice() },
+    rations: { me: { w: false, f: false, m: false }, mom: { w: false, f: false, m: false }, sis: { w: false, f: false, m: false } },
+    pendingReturn: null, event: null, log: '', summary: '',
+    recent: [], lastExpDay: 0, expCount: 0, lastRadioDay: -9, lineRecent: {},
+    flags: { timeout: !!opts.timeout, bonus: opts.bonus || 0, left: opts.left || 0, bag: bag.slice(), emptyHand: emptyHand, hadMedkit: has('medkit') },
     startedAt: Date.now()
   };
-  if (opts.timeout && bag.length === 0) {
+  // 빈 가방(타이머 만료·조기 대피 모두 동일 규칙): 구호품 없음 · 체력 70 · 멘탈 -10 · 시간 보너스 없음
+  if (emptyHand) {
     b.water = 0; b.food = 0; b.morale = Math.max(0, b.morale - 10);
+    b.flags.bonus = 0;
     membersOf(b).forEach(function (w) { if (b.mem[w]) { b.mem[w].hp = 70; } });
+  } else if (opts.bonus) {
+    b.morale = clamp(b.morale + opts.bonus, 0, 100);
   }
-  if (opts.bonus) b.morale = clamp(b.morale + opts.bonus, 0, 100);
   S.b = b; S.phase = 2; S.screen = 'bunker'; S.ending = null; S.pendingEndKey = null;
   b.log = buildIntroLog(b, opts);
   var firstId = (b.day === 1) ? 'knock_vent' : pickEvent(b);
@@ -1214,6 +1387,9 @@ function updateBunkerHUD() {
   $('numWater').textContent = b.water;
   $('numFood').textContent = b.food;
   $('numHeart').textContent = Math.round(b.morale);
+  var rw = reserveCount(b, 'w'), rf = reserveCount(b, 'f');
+  $('prevWater').textContent = rw > 0 ? '→' + Math.max(0, b.water - rw) : '';
+  $('prevFood').textContent = rf > 0 ? '→' + Math.max(0, b.food - rf) : '';
   $('stackWater').querySelector('b').textContent = b.water;
   $('stackFood').querySelector('b').textContent = b.food;
   $('stackWater').style.opacity = b.water > 0 ? 1 : 0.5;
@@ -1221,7 +1397,7 @@ function updateBunkerHUD() {
   $('clipDay').textContent = 'DAY ' + b.day + ' 일지';
   var nt = $('clipNoise');
   nt.textContent = (b.noise >= 3 ? '🔊' : (b.noise >= 1 ? '🔉' : '🔇')) + ' 소음 ' + b.noise + '/5';
-  nt.classList.toggle('hot', b.noise >= 3);
+  nt.classList.toggle('loud', b.noise >= 3);
 }
 
 function updatePills() {
@@ -1234,6 +1410,7 @@ function updatePills() {
     var st = statusOf(b, w);
     el.className = 'fpill st-' + st.key;
     el.innerHTML = '<i class="dot"></i><b>' + MEMBERS[w].name + '</b><span>' + st.label + '</span>';
+    el.title = st.key === 'down' ? '쓰러짐 — 구급함·물·라면을 오늘 밤 모두 배급하면 내일 아침 회복' : '';
   });
 }
 
@@ -1258,6 +1435,9 @@ function updateChill() {
 
 function renderClipboard() {
   var b = S.b;
+  var ms = $('morningSum');
+  if (b.summary) { ms.textContent = b.summary; ms.classList.remove('hidden'); }
+  else { ms.textContent = ''; ms.classList.add('hidden'); }
   $('morningLog').textContent = b.log || '';
   renderEvent();
   renderRations();
@@ -1283,7 +1463,7 @@ function renderEvent() {
     h += '<div class="evResult ' + (ev.resultCls || '') + '">' + (ev.result || '…') + '</div>';
   } else if (def.type === 'exp') {
     var st = ev.exp;
-    var mems = membersOf(b).filter(function (w) { return b.mem[w].alive; });
+    var mems = membersOf(b).filter(function (w) { return b.mem[w].alive && !b.mem[w].down; });
     if (mems.indexOf(st.who) === -1) st.who = mems[0] || 'me';
     var who = '';
     mems.forEach(function (w) { who += '<button class="chipSel' + (st.who === w ? ' on' : '') + '" data-expwho="' + w + '">' + MEMBERS[w].name + '</button>'; });
@@ -1316,52 +1496,132 @@ function renderRations() {
   var html = '';
   MEMBER_ORDER.forEach(function (w) {
     if (!b.family && w !== 'me') return;
-    var m = b.mem[w]; var st = statusOf(b, w); var r = b.rations[w];
-    var needMed = (m.alive && (m.sick > 0 || m.injured > 0));
-    html += '<div class="pcard' + (m.busy ? ' busy' : '') + (!m.alive ? ' down' : '') + '" data-who="' + w + '">' +
+    var m = b.mem[w]; var st = statusOf(b, w); var r = b.rations[w] || { w: false, f: false, m: false };
+    var needMed = !!(m.down || m.sick > 0 || m.injured > 0);
+    var dis = (!m.alive || m.busy) ? ' disabled' : '';
+    var title = m.down ? ' title="쓰러짐 — 구급함·물·라면을 오늘 밤 모두 배급하면 내일 아침 회복"' : '';
+    html += '<div class="pcard' + (m.busy ? ' busy' : '') + (m.down ? ' down' : '') + '" data-who="' + w + '"' + title + '>' +
       '<div class="pTop"><span class="nm">' + MEMBERS[w].name + '</span><span class="st ' + st.cls + '">' + st.label + '</span></div>' +
       '<div class="pBar"><i class="' + (m.hp < 40 ? 'low' : '') + '" style="width:' + m.hp + '%"></i></div>' +
       '<div class="pBtns">' +
-        '<button class="rt w' + (r.w ? ' on' : '') + '" data-who="' + w + '" data-k="w" ' + ((!m.alive || m.busy) ? 'disabled' : '') + ' aria-label="' + MEMBERS[w].name + ' 물">💧</button>' +
-        '<button class="rt f' + (r.f ? ' on' : '') + '" data-who="' + w + '" data-k="f" ' + ((!m.alive || m.busy) ? 'disabled' : '') + ' aria-label="' + MEMBERS[w].name + ' 라면">🍜</button>' +
-        '<button class="rt med' + (needMed && b.meds > 0 ? ' need' : '') + '" data-who="' + w + '" data-k="m" ' + ((!needMed || b.meds <= 0) ? 'disabled' : '') + ' aria-label="' + MEMBERS[w].name + ' 구급함">⛑️</button>' +
+        '<button class="rt w' + (r.w ? ' on' : '') + '" data-who="' + w + '" data-k="w" aria-pressed="' + (r.w ? 'true' : 'false') + '" aria-label="' + MEMBERS[w].name + ' 물 오늘 밤 배급"' + dis + '>💧</button>' +
+        '<button class="rt f' + (r.f ? ' on' : '') + '" data-who="' + w + '" data-k="f" aria-pressed="' + (r.f ? 'true' : 'false') + '" aria-label="' + MEMBERS[w].name + ' 라면 오늘 밤 배급"' + dis + '>🍜</button>' +
+        '<button class="rt med' + (needMed && b.meds > 0 && !r.m ? ' need' : '') + (r.m ? ' on' : '') + '" data-who="' + w + '" data-k="m" aria-pressed="' + (r.m ? 'true' : 'false') + '" aria-label="' + MEMBERS[w].name + ' 구급함 오늘 밤 사용"' + ((!needMed) ? ' disabled' : dis) + '>⛑️</button>' +
       '</div></div>';
   });
   cards.innerHTML = html;
+  syncQuickRations();
+  updateRationSummaryUI();
+}
+
+function syncQuickRations() {
+  var b = S.b; if (!b) return;
+  [['w', 'btnAllWater'], ['f', 'btnAllFood']].forEach(function (p) {
+    var el = $(p[1]); if (!el) return;
+    var k = p[0];
+    var elig = membersOf(b).filter(function (w) { return canToggle(w, k); });
+    var allOn = elig.length > 0 && elig.every(function (w) { return b.rations[w][k]; });
+    el.classList.toggle('on', allOn);
+    el.setAttribute('aria-pressed', allOn ? 'true' : 'false');
+    el.disabled = elig.length === 0;
+  });
+}
+function updateRationSummaryUI() {
+  var b = S && S.b; if (!b || !$('rationPreview')) return;
+  $('rWater').textContent = b.water;
+  $('rFood').textContent = b.food;
+  $('rMed').textContent = b.meds;
+  var rw = reserveCount(b, 'w'), rf = reserveCount(b, 'f'), rm = reserveCount(b, 'm');
+  var bits = [];
+  var downs = membersOf(b).filter(function (w) { return b.mem[w].down; });
+  if (downs.length) {
+    var ready = downs.filter(function (w) { var r = b.rations[w]; return r.w && r.f && r.m; }).length;
+    bits.push('🛌 쓰러짐 ' + downs.length + '명 — ⛑️+💧+🍜 배급 시 회복' + (ready ? ' (' + ready + '명 준비)' : ''));
+  }
+  bits.push('오늘 밤 💧 -' + rw + ' → ' + Math.max(0, b.water - rw) + ' · 🍜 -' + rf + ' → ' + Math.max(0, b.food - rf));
+  if (rm) bits.push('⛑️ -' + rm);
+  $('rationPreview').textContent = bits.join(' · ');
+}
+function updateRationUI() {
+  var b = S && S.b; if (!b) return;
+  var cards = $('rationCards');
+  MEMBER_ORDER.forEach(function (w) {
+    var card = cards.querySelector('.pcard[data-who="' + w + '"]');
+    if (!card) return;
+    var m = b.mem[w]; var r = b.rations[w] || { w: false, f: false, m: false };
+    ['w', 'f', 'm'].forEach(function (k) {
+      var btn = card.querySelector('button.rt[data-k="' + k + '"]');
+      if (!btn) return;
+      var on = !!r[k];
+      btn.classList.toggle('on', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      btn.disabled = !canToggle(w, k);
+    });
+    var med = card.querySelector('button.rt.med');
+    if (med) {
+      var needMed = !!(m.down || m.sick > 0 || m.injured > 0);
+      med.classList.toggle('need', needMed && b.meds > 0 && !r.m);
+    }
+    card.classList.toggle('down', !!m.down);
+    card.classList.toggle('busy', !!m.busy);
+    card.title = m.down ? '쓰러짐 — 구급함·물·라면을 오늘 밤 모두 배급하면 내일 아침 회복' : '';
+    var stEl = card.querySelector('.pTop .st');
+    if (stEl) { var st = statusOf(b, w); stEl.className = 'st ' + st.cls; stEl.textContent = st.label; }
+    var bar = card.querySelector('.pBar i');
+    if (bar) { bar.style.width = m.hp + '%'; bar.className = m.hp < 40 ? 'low' : ''; }
+  });
+  syncQuickRations();
+  updateRationSummaryUI();
+  updateBunkerHUD();
+  updatePills();
 }
 
 /* ---------------------------------------------------------------- ration actions */
 function toggleRation(w, k) {
   var b = S.b; var m = b && b.mem[w];
   if (!b || !m || !m.alive || m.busy) return;
+  if (!canToggle(w, k)) { toast('지금은 치료가 필요 없어요'); return; }
   var r = b.rations[w];
-  if (k === 'w') {
-    if (!r.w) {
-      if (b.water <= 0) { toast('💧 물이 부족해요!', 'bad'); SND.deny(); return; }
-      b.water--; r.w = true; SND.gulp();
-    } else { b.water++; r.w = false; SND.click(); }
-  } else {
-    if (!r.f) {
-      if (b.food <= 0) { toast('🍜 식량이 부족해요!', 'bad'); SND.deny(); return; }
-      b.food--; r.f = true; SND.crunch();
-    } else { b.food++; r.f = false; SND.click(); }
+  if (r[k]) { r[k] = false; SND.click(); }
+  else {
+    if (availOf(b, k) <= 0) {
+      var icon = k === 'w' ? '💧 물' : (k === 'f' ? '🍜 식량' : '⛑️ 구급함');
+      toast(icon + '이 부족해요!', 'bad'); SND.deny(); return;
+    }
+    r[k] = true;
+    if (k === 'w') SND.gulp(); else if (k === 'f') SND.crunch(); else SND.chime();
   }
-  renderBunker(); saveGame();
+  updateRationUI(); saveGame();
 }
-function useMed(w) {
-  var b = S.b; var m = b && b.mem[w];
-  if (!b || !m || !m.alive) return;
-  if (!(m.sick > 0 || m.injured > 0)) { toast('지금은 치료가 필요 없어요'); return; }
-  if (b.meds <= 0) { toast('⛑️ 구급함이 비었어요', 'bad'); SND.deny(); return; }
-  b.meds--; m.sick = 0; m.injured = 0; m.hp = clamp(m.hp + 18, 0, 100);
-  SND.chime();
-  toast('⛑️ ' + nm(w) + ' 치료 완료! (체력 +18 · 구급함 -1)');
-  renderBunker(); saveGame();
+function toggleAll(k) {
+  var b = S && S.b; if (!b) return;
+  var elig = membersOf(b).filter(function (w) { return canToggle(w, k); });
+  if (!elig.length) { SND.deny(); return; }
+  var allOn = elig.every(function (w) { return b.rations[w][k]; });
+  if (allOn) {
+    elig.forEach(function (w) { b.rations[w][k] = false; });
+    SND.click();
+  } else {
+    var missed = 0;
+    elig.forEach(function (w) {
+      if (b.rations[w][k]) return;
+      if (availOf(b, k) > 0) b.rations[w][k] = true; else missed++;
+    });
+    if (missed > 0) {
+      var icon = k === 'w' ? '💧' : '🍜';
+      var nn = k === 'w' ? '물' : '라면';
+      toast(icon + ' ' + nn + '이 모자라 ' + missed + '명은 배급하지 못했어요', 'bad');
+      SND.deny();
+    } else SND.click();
+  }
+  updateRationUI(); saveGame();
 }
+function useMed(w) { toggleRation(w, 'm'); }
 
 /* ---------------------------------------------------------------- choices / expedition */
 function afterResolve() {
   var b = S.b;
+  clipReservations(b);
   if (!S.pendingEndKey) {
     var ek = checkPartyCollapse();
     if (ek) S.pendingEndKey = ek;
@@ -1382,7 +1642,13 @@ function resolveChoice(i) {
   var ch = def.choices[i];
   SND.click();
   var out = '';
+  H._bonus = {};
   try { out = ch.run(H) || ''; } catch (e) { out = '…'; }
+  var fb = H._bonus || {}; H._bonus = null;
+  var fbits = [];
+  if (fb.water) fbits.push('💧 +' + fb.water);
+  if (fb.food) fbits.push('🍜 +' + fb.food);
+  if (fbits.length) out += ' 👪 가족 동반 보급: ' + fbits.join(' · ');
   b.event.resolved = true;
   b.event.result = out;
   b.event.resultCls = ch.cls || '';
@@ -1401,9 +1667,9 @@ function dispatchExpedition() {
   if (st.gear.flash && !b.gear.flashlight) st.gear.flash = false;
   if (st.gear.med) { if (b.meds <= 0) st.gear.med = false; else b.meds--; }
   if (st.gear.tape) { if (b.tape <= 0) st.gear.tape = false; else b.tape--; }
+  clipReservations(b);
   var rr = b.rations[w];
-  if (rr.w) { b.water++; rr.w = false; }
-  if (rr.f) { b.food++; rr.f = false; }
+  if (rr) { rr.w = false; rr.f = false; rr.m = false; }
   m.busy = true;
   b.pendingReturn = { who: w, dest: def.dest, gear: { flash: !!st.gear.flash, med: !!st.gear.med, tape: !!st.gear.tape } };
   b.lastExpDay = b.day; b.expCount = (b.expCount || 0) + 1;
@@ -1412,7 +1678,7 @@ function dispatchExpedition() {
   if (st.gear.flash) gl.push('손전등');
   if (st.gear.med) gl.push('구급함');
   if (st.gear.tape) gl.push('청테이프');
-  ev.result = nm(w) + '가 ' + def.dest.label + (def.dest.to || '으로') + ' 향했다.' + (gl.length ? ' (' + gl.join('·') + ' 지참)' : '') + ' 내일 아침 돌아온다.';
+  ev.result = josa(nm(w), 'ga') + ' ' + josa(def.dest.label, 'ro') + ' 향했다.' + (gl.length ? ' (' + gl.join('·') + ' 지참)' : '') + ' 내일 아침 돌아온다.';
   ev.resultCls = 'good';
   SND.flip(); SND.door();
   afterResolve();
@@ -1426,12 +1692,39 @@ function declineExpedition() {
   afterResolve();
 }
 
+function clipReservations(b) {
+  [['w', 'water'], ['f', 'food'], ['m', 'meds']].forEach(function (p) {
+    var k = p[0], stock = b[p[1]];
+    var party = membersOf(b);
+    for (var i = MEMBER_ORDER.length - 1; i >= 0; i--) {
+      var w = MEMBER_ORDER[i];
+      if (party.indexOf(w) === -1) continue;
+      var r = b.rations[w]; if (!r || !r[k]) continue;
+      if (reserveCount(b, k) > stock) r[k] = false;
+    }
+  });
+}
+
+function buildNightSummary(n) {
+  var use = '물 ' + n.usedW + ' · 라면 ' + n.usedF + (n.usedM ? ' · 구급함 ' + n.usedM : '');
+  var ch = [];
+  if (n.thirstCured.length) ch.push('갈증 ' + n.thirstCured.length + '명 회복');
+  if (n.hungerCured.length) ch.push('허기 ' + n.hungerCured.length + '명 회복');
+  if (n.medUsed.length) ch.push('치료 ' + n.medUsed.length + '명');
+  if (n.recovered.length) ch.push(nameGroup(n.recovered) + ' 깨어남');
+  if (n.stayedDown.length) ch.push('쓰러짐 ' + n.stayedDown.length + '명 지속');
+  if (n.newlyThirsty.length) ch.push('갈증 ' + n.newlyThirsty.length + '명');
+  if (n.newlyHungry.length) ch.push('허기 ' + n.newlyHungry.length + '명');
+  if (!ch.length) ch.push('결핍 변화 없음');
+  return '🌅 어젯밤 ' + use + ' 소모 / ' + ch.join(' · ');
+}
+
 function resolveExpedition(b) {
   var r = b.pendingReturn; b.pendingReturn = null;
   if (!r) return null;
   var who = r.who, m = b.mem[who], d = r.dest;
   m.busy = false;
-  if (!m.alive) return null;
+  if (!m.alive || m.down) return null;
   var chance = d.base;
   if (r.gear.flash) chance += 0.22;
   if (r.gear.tape) chance += 0.08;
@@ -1443,10 +1736,12 @@ function resolveExpedition(b) {
   chance = clamp(chance, 0.15, 0.95);
   var ok = rnd() < chance;
   var got = {}, txt = '';
+  var lootMult = b.family ? 1.7 : 1; // 3인 가족 동반 탐험 수확 보정
   if (ok) {
     Object.keys(d.loot).forEach(function (k) {
       var rng = d.loot[k];
-      var n = rint(rng[0], rng[1]);
+      var n = Math.round(rint(rng[0], rng[1]) * lootMult);
+      if (rng[0] > 0 && n < 1) n = 1;
       if (n > 0) { got[k] = n; b[k] = clamp(b[k] + n, 0, 999); }
     });
   }
@@ -1457,9 +1752,9 @@ function resolveExpedition(b) {
   }
   var names = { water: '생수', food: '라면', meds: '구급약', batteries: '배터리', tape: '청테이프' };
   if (ok) {
-    txt = nm(who) + '가 ' + d.label + '에서 돌아왔다! ' + Object.keys(got).map(function (k) { return names[k] + ' ' + got[k]; }).join('·') + ' 확보.';
+    txt = josa(nm(who), 'ga') + ' ' + d.label + '에서 돌아왔다! ' + Object.keys(got).map(function (k) { return names[k] + ' ' + got[k]; }).join('·') + ' 확보.';
   } else {
-    txt = nm(who) + '가 ' + d.label + '에서 빈손으로 돌아왔다.';
+    txt = josa(nm(who), 'ga') + ' ' + d.label + '에서 빈손으로 돌아왔다.';
   }
   if (inj) {
     if (m.injured > 0) m.hp = clamp(m.hp - 10, 0, 100);
@@ -1478,67 +1773,103 @@ function advanceDay() {
   var curDay = b.day;
   var hadChills = b.chills > 0;
   var aliveBefore = aliveList(b);
+  clipReservations(b);
   SND.flip();
 
-  // 1) nightly ration effects
+  var n = { usedW: 0, usedF: 0, usedM: 0, thirstCured: [], hungerCured: [], medUsed: [], recovered: [], stayedDown: [], newlyThirsty: [], newlyHungry: [] };
+
+  // 1) 밤 배급 — 단일 규칙: ON = 정확히 1 소모 + 결핍 완전 해소 / OFF = 소모 없음 + 결핍 진행
   membersOf(b).forEach(function (w) {
-    var m = b.mem[w]; if (!m.alive) return;
-    if (m.busy) { m.busy = false; m.thirst = Math.min(3, m.thirst + 1); m.hunger = Math.min(4, m.hunger + 1); return; }
-    var r = b.rations[w] || { w: false, f: false };
+    var m = b.mem[w]; if (!m || !m.alive) return;
+    var r = b.rations[w] || { w: false, f: false, m: false };
+    if (m.down) {
+      // 쓰러짐 회복: 구급함 + 물 + 라면을 모두 배급하면 다음 날 아침 깨어난다
+      if (r.w && r.f && r.m && b.water > 0 && b.food > 0 && b.meds > 0) {
+        b.water--; b.food--; b.meds--;
+        n.usedW++; n.usedF++; n.usedM++;
+        m.down = false; m.hp = 45; m.sick = 0; m.injured = 0; m.cause = null;
+        m.thirst = 0; m.hunger = 0;
+        n.recovered.push(w);
+      } else {
+        n.stayedDown.push(w);
+      }
+      return;
+    }
+    if (m.busy) {
+      m.thirst = Math.min(3, m.thirst + 1); m.hunger = Math.min(4, m.hunger + 1);
+      if (m.thirst >= 1) n.newlyThirsty.push(w);
+      if (m.hunger >= 1) n.newlyHungry.push(w);
+      return;
+    }
     var d = 0;
-    if (r.w) { m.thirst = Math.max(0, m.thirst - 1); d += 4; }
-    else {
+    if (r.w && b.water > 0) {
+      b.water--; n.usedW++;
+      if (m.thirst >= 1) n.thirstCured.push(w);
+      m.thirst = 0; d += 4;
+    } else {
       m.thirst = Math.min(3, m.thirst + 1);
       if (m.thirst >= 3) d -= 13; else if (m.thirst >= 2) d -= 8;
+      n.newlyThirsty.push(w);
     }
-    if (r.f) { m.hunger = Math.max(0, m.hunger - 1); d += 3; }
-    else {
+    if (r.f && b.food > 0) {
+      b.food--; n.usedF++;
+      if (m.hunger >= 1) n.hungerCured.push(w);
+      m.hunger = 0; d += 3;
+    } else {
       m.hunger = Math.min(4, m.hunger + 1);
       if (m.hunger >= 4) d -= 11; else if (m.hunger >= 3) d -= 6; else if (m.hunger >= 2) d -= 4;
+      n.newlyHungry.push(w);
+    }
+    if (r.m && b.meds > 0 && (m.sick > 0 || m.injured > 0)) {
+      b.meds--; n.usedM++; n.medUsed.push(w);
+      m.sick = 0; m.injured = 0; d += 18;
     }
     if (r.w && r.f) d += 4;
     if (hadChills) d -= 10;
-    if (m.sick > 0) { d -= 6; }
-    if (m.injured > 0) { d -= 5; }
+    if (m.sick > 0) d -= 6;
+    if (m.injured > 0) d -= 5;
     if (b.morale <= 15) d -= 4;
     if (d !== 0) m.hp = clamp(m.hp + d, 0, 100);
   });
   if (b.chills > 0) b.chills--;
-  if (b.chills === 0 && b.gear.blanket && hadChills) { /* covered later */ }
 
   // 2) expedition returns
   var expRes = resolveExpedition(b);
 
-  // 3) collapse detection
+  // 3) collapse detection — HP 0 → 쓰러짐(회복 가능 상태)
   membersOf(b).forEach(function (w) {
     var m = b.mem[w];
-    if (m.alive && m.hp <= 0) {
+    if (m.alive && !m.down && m.hp <= 0) {
       var cause = hadChills ? 'cold' : (m.sick > 0 ? 'sick' : (m.injured > 0 ? 'injury' : 'starve'));
       collapseMember(w, cause);
     }
   });
-  MEMBER_ORDER.forEach(function (w) { b.rations[w] = { w: false, f: false }; });
+  MEMBER_ORDER.forEach(function (w) { b.rations[w] = { w: false, f: false, m: false }; });
+  b.summary = buildNightSummary(n);
 
-  if (S.pendingEndKey) { renderBunker(); saveGame(); finishEnding(S.pendingEndKey); return; }
+  if (S.pendingEndKey) { updateBunkerHUD(); updatePills(); saveGame(); finishEnding(S.pendingEndKey); return; }
   var ek = checkPartyCollapse();
-  if (ek) { S.pendingEndKey = ek; finishEnding(ek); return; }
+  if (ek) { S.pendingEndKey = ek; updateBunkerHUD(); updatePills(); finishEnding(ek); return; }
 
   // 4) rescue signal complete at dawn
-  if (b.radioProg >= 6) { b.day = Math.min(60, curDay + 1); finishEnding('rescue'); return; }
+  if (b.radioProg >= 6) { b.day = Math.min(60, curDay + 1); updateBunkerHUD(); finishEnding('rescue'); return; }
 
   // 5) day 60 complete
   if (curDay >= 60) {
-    var hidden = b.family && b.mem.mom.alive && b.mem.sis.alive && b.mem.me.alive && b.neighbors >= 4 && b.morale >= 70;
+    var allCapable = membersOf(b).every(function (w) { return b.mem[w].alive && !b.mem[w].down; });
+    var hidden = b.family && allCapable && b.neighbors >= 4 && b.morale >= 70;
     finishEnding(hidden ? 'community' : 'day60');
     return;
   }
 
-  // 6) next morning
+  // 6) next morning — 소음은 이벤트/선택으로만 변한다(자동 감소 없음 → 누적 유지)
   b.day = curDay + 1;
-  b.noise = Math.max(0, b.noise - 1);
-  var notes = {};
-  notes.fallen = aliveBefore.filter(function (w) { return !b.mem[w].alive; });
-  notes.gained = false;
+  var notes = { gained: (n.thirstCured.length > 0 || n.hungerCured.length > 0 || n.recovered.length > 0) };
+  notes.fallen = aliveBefore.filter(function (w) { return !b.mem[w].alive || b.mem[w].down; });
+  if (b.eventFallen && b.eventFallen.length) {
+    b.eventFallen.forEach(function (w) { if (notes.fallen.indexOf(w) === -1) notes.fallen.push(w); });
+  }
+  b.eventFallen = [];
   b.log = makeMorningLog(b, expRes, notes);
   var eid = pickEvent(b);
   b.event = makeEvent(b, eid);
@@ -1567,6 +1898,20 @@ function recordEnding(key) {
 function getEndings() {
   try { var a = JSON.parse(storeGet(END_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; }
 }
+function endingText(key, b) {
+  if (key === 'cold') {
+    var blanket = !!(b.gear && b.gear.blanket);
+    var med = !!(b.gear && b.gear.medkit) || (b.meds > 0) || !!(b.flags && b.flags.hadMedkit);
+    if (!blanket && !med) return ENDINGS.cold.text;
+    if (blanket && med) return '담요와 구급함을 챙겼지만, 한파와 열을 끝내 이겨내지 못했다. 입김이 하얗게 굳고, 가족의 손이 차갑게 식어간다. 지하 2층은 끝내 봄을 보지 못했다.';
+    if (blanket) return '담요는 있었지만 구급함 없이 한파와 열을 그냥 지나쳤다. 입김이 하얗게 굳고, 가족의 손이 차갑게 식어간다. 지하 2층은 끝내 봄을 보지 못했다.';
+    return '구급함은 있었지만 담요 없이 한파를 그냥 지나쳤다. 약으로 버텨 봤지만 입김이 하얗게 굳고, 가족의 손이 차갑게 식어간다. 지하 2층은 끝내 봄을 보지 못했다.';
+  }
+  if (key === 'rescue' && b && !b.family) {
+    return '라디오에서 들린 마지막 좌표. 새벽, 지상에서 헬기 소리가 가까워졌다. 밧줄이 내려왔다. 혼자였지만 끝까지 버텼다. 15층에서 시작된 밤이, 마침내 끝났다.';
+  }
+  return ENDINGS[key] ? ENDINGS[key].text : (ENDINGS.day60.text);
+}
 function finishEnding(key) {
   if (!S || !S.b) return;
   var b = S.b;
@@ -1574,6 +1919,7 @@ function finishEnding(key) {
   var def = ENDINGS[key] || ENDINGS.day60;
   var total = membersOf(b).length;
   var alive = aliveList(b).length;
+  updateBunkerHUD(); updatePills();
   var stats = {
     day: clamp(b.day, 1, 60), neighbors: b.neighbors, radio: b.radioProg,
     alive: alive, total: total, morale: Math.round(b.morale), exp: b.expCount || 0
@@ -1587,7 +1933,7 @@ function finishEnding(key) {
   if (alive === total && total > 1) badges.push('👪 가족 모두 생존');
   if (b.radioProg === 0) badges.push('📴 무전 없는 생존');
   if (!badges.length) badges.push('🌱 끝까지 버텼다');
-  S.ending = { key: key, day: stats.day, stats: stats, badges: badges };
+  S.ending = { key: key, day: stats.day, stats: stats, badges: badges, text: endingText(key, b) };
   S.screen = 'ending'; S.phase = 2;
   P.modal = null; P.paused = true;
   clearSave();
@@ -1605,7 +1951,7 @@ function renderEnding() {
   $('endBadge').textContent = def.ico;
   var sub = $('endSub'); sub.textContent = def.sub; sub.className = 'endSub' + (def.cls ? (' ' + def.cls) : '');
   $('endTitle').textContent = def.title;
-  $('endText').textContent = def.text;
+  $('endText').textContent = e.text || def.text;
   var cells = [
     ['DAY ' + st.day, '생존 일수'],
     [st.neighbors + '명', '도운 이웃'],
@@ -1620,8 +1966,31 @@ function renderEnding() {
   $('endGallery').innerHTML = ENDING_ORDER.map(function (k) {
     var d = ENDINGS[k];
     var cls = 'eg' + (got.indexOf(k) !== -1 ? ' got' : '') + (k === e.key ? ' cur' : '');
-    return '<div class="' + cls + '" title="' + d.title + '">' + d.ico + '</div>';
+    return '<button class="' + cls + '" data-eg="' + k + '" aria-label="' + d.title + '">' + d.ico + '</button>';
   }).join('');
+}
+
+function renderGallery() {
+  if (!$('galList')) return;
+  var got = getEndings();
+  $('galCount').textContent = got.length + '/' + ENDING_ORDER.length;
+  $('galList').innerHTML = ENDING_ORDER.map(function (k) {
+    var d = ENDINGS[k];
+    if (got.indexOf(k) !== -1) {
+      return '<div class="galItem got"><span class="gi">' + d.ico + '</span><div class="gTxt"><b>' + d.title + '</b><em>' + d.sub + ' · 해금</em><p>' + d.text + '</p></div></div>';
+    }
+    return '<div class="galItem locked"><span class="gi">🔒</span><div class="gTxt"><b>???</b><em>미해금</em><p>힌트: ' + (d.hint || '') + '</p></div></div>';
+  }).join('');
+}
+function openGallery() {
+  if (!S) S = baseState();
+  renderGallery();
+  $('mdGallery').classList.remove('hidden');
+  SND.click();
+}
+function closeGallery() {
+  $('mdGallery').classList.add('hidden');
+  SND.click();
 }
 
 /* ================================================================ SCREENS / MODALS */
@@ -1631,10 +2000,13 @@ function hideAllScreens() {
 function goTitle() {
   hideAllScreens();
   $('mdEnding').classList.add('hidden'); $('mdPause').classList.add('hidden'); $('mdMemo').classList.add('hidden');
+  $('mdGallery').classList.add('hidden'); $('mdEvac').classList.add('hidden');
   $('scrTitle').classList.remove('hidden');
   S.screen = 'title'; S.phase = 0; S.ending = null;
   P.paused = false; P.modal = null; P.confirmReset = false;
   refreshContinue();
+  var gl = getEndings().length;
+  if ($('galInfo')) $('galInfo').textContent = gl + '/' + ENDING_ORDER.length + ' 해금';
   updateMuteUI(); syncAudio();
 }
 
@@ -1659,18 +2031,44 @@ function startNewGame() {
   S.screen = 'scav'; S.phase = 1;
   hideAllScreens();
   $('mdEnding').classList.add('hidden'); $('mdPause').classList.add('hidden'); $('mdMemo').classList.add('hidden');
+  $('mdGallery').classList.add('hidden'); $('mdEvac').classList.add('hidden');
   enterScav(true);
   SND.init(); SND.click();
+}
+
+function migrateSave(s) {
+  if (!s || !s.b || !s.b.mem) return;
+  var b = s.b;
+  MEMBER_ORDER.forEach(function (w) {
+    var m = b.mem[w]; if (!m) return;
+    if (typeof m.down !== 'boolean') { m.down = (m.alive === false); m.alive = true; }
+    if (m.down) { m.alive = true; m.busy = false; }
+  });
+  if (!b.rations) b.rations = {};
+  MEMBER_ORDER.forEach(function (w) {
+    if (!b.rations[w]) b.rations[w] = { w: false, f: false, m: false };
+    if (typeof b.rations[w].w !== 'boolean') b.rations[w].w = false;
+    if (typeof b.rations[w].f !== 'boolean') b.rations[w].f = false;
+    if (typeof b.rations[w].m !== 'boolean') b.rations[w].m = false;
+  });
+  if (!b.gear) b.gear = {};
+  if (!b.flags) b.flags = {};
+  if (typeof b.gear.medkit !== 'boolean') b.gear.medkit = !!b.flags.hadMedkit || (b.meds > 0);
+  if (typeof b.flags.hadMedkit !== 'boolean') b.flags.hadMedkit = !!b.gear.medkit;
+  if (typeof b.summary !== 'string') b.summary = '';
+  if (!b.lineRecent) b.lineRecent = {};
 }
 
 function continueGame() {
   var sv = loadSave();
   if (!sv) return;
   S = sv;
+  migrateSave(S);
   if (typeof S.muted !== 'boolean') S.muted = false;
   S.pendingEndKey = null;
   hideAllScreens();
   $('mdEnding').classList.add('hidden'); $('mdPause').classList.add('hidden'); $('mdMemo').classList.add('hidden');
+  $('mdGallery').classList.add('hidden'); $('mdEvac').classList.add('hidden');
   if (S.phase === 2 && S.b) enterBunker();
   else enterScav(false);
   SND.init();
@@ -1770,13 +2168,13 @@ function memoContext() {
   if (!S) return '';
   var vw = window.innerWidth, vh = window.innerHeight;
   if (S.screen === 'scav') {
-    return 'PHASE 1 · 남은 시간 ' + Math.ceil(S.scav.timeLeft) + '초 · 가방 ' + S.scav.bag.length + '/6 · 화면 대피 파밍 · 뷰포트 ' + vw + '×' + vh;
+    return '15층 대피 중 · 남은 시간 ' + Math.ceil(S.scav.timeLeft) + '초 · 가방 ' + S.scav.bag.length + '/6 · 뷰포트 ' + vw + '×' + vh;
   }
   if (S.screen === 'bunker') {
     var b = S.b;
-    return 'PHASE 2 · DAY ' + b.day + ' · 물 ' + b.water + ' · 식량 ' + b.food + ' · 멘탈 ' + Math.round(b.morale) + ' · 화면 생존(벙커) · 뷰포트 ' + vw + '×' + vh;
+    return 'DAY ' + b.day + ' · 지하 2층 · 물 ' + b.water + ' · 식량 ' + b.food + ' · 멘탈 ' + Math.round(b.morale) + ' · 소음 ' + b.noise + '/5 · 뷰포트 ' + vw + '×' + vh;
   }
-  return 'PHASE ' + S.phase + ' · 화면 ' + S.screen + ' · 뷰포트 ' + vw + '×' + vh;
+  return '화면 ' + S.screen + ' · 뷰포트 ' + vw + '×' + vh;
 }
 function openMemo() {
   if (!S || S.screen === 'title' || S.screen === 'ending') return;
@@ -1891,6 +2289,9 @@ function wire() {
   bindTap('btnNew', startNewGame);
   bindTap('btnContinue', continueGame);
   bindTap('btnTitleMute', toggleMute);
+  bindTap('btnGallery', openGallery);
+  bindTap('btnGalClose', closeGallery);
+  bindTap('btnGalClose2', closeGallery);
 
   // scav hud
   bindTap('btnScavMute', toggleMute);
@@ -1909,7 +2310,11 @@ function wire() {
     var t = e.target.closest ? e.target.closest('.slot.filled') : null;
     if (t && t.dataset.item) dropItem(t.dataset.item);
   });
-  bindTap('btnEvac', evacuate);
+  bindTap('btnEvac', requestEvac);
+  bindTap('btnEvacConfirm', confirmEvac);
+  bindTap('btnEvacCancel', cancelEvac);
+  bindTap('btnAllWater', function () { toggleAll('w'); });
+  bindTap('btnAllFood', function () { toggleAll('f'); });
 
   // bunker event box
   $('evBox').addEventListener('click', function (e) {
@@ -1919,7 +2324,7 @@ function wire() {
     if (t.dataset.ci !== undefined && !ev.resolved) { resolveChoice(+t.dataset.ci); return; }
     if (t.dataset.expwho && !ev.resolved) {
       var w = t.dataset.expwho;
-      if (S.b.mem[w] && S.b.mem[w].alive) { ev.exp.who = w; SND.click(); renderEvent(); }
+      if (S.b.mem[w] && S.b.mem[w].alive && !S.b.mem[w].down) { ev.exp.who = w; SND.click(); renderEvent(); }
       return;
     }
     if (t.dataset.expgear && !ev.resolved) {
@@ -1934,8 +2339,11 @@ function wire() {
   $('rationCards').addEventListener('click', function (e) {
     var t = e.target.closest ? e.target.closest('button.rt') : null;
     if (!t || t.disabled) return;
-    var w = t.dataset.who, k = t.dataset.k;
-    if (k === 'm') useMed(w); else toggleRation(w, k);
+    toggleRation(t.dataset.who, t.dataset.k);
+  });
+  $('endGallery').addEventListener('click', function (e) {
+    var t = e.target.closest ? e.target.closest('button.eg') : null;
+    if (t) openGallery();
   });
   bindTap('btnNextDay', function () { advanceDay(); });
 
@@ -2000,7 +2408,12 @@ window.__b2 = {
   events: function () { return EVENTS.map(function (e) { return { id: e.id, title: e.title, type: e.type || 'choice', n: e.choices ? e.choices.length : 0 }; }); },
   memos: readMemos,
   openMemo: openMemo, openPause: openPause,
-  advance: advanceDay
+  advance: advanceDay,
+  toggleAll: toggleAll,
+  requestEvac: requestEvac, confirmEvac: confirmEvac, cancelEvac: cancelEvac,
+  gallery: renderGallery, openGallery: openGallery, closeGallery: closeGallery,
+  josa: josa,
+  rerender: renderBunker
 };
 
 /* ================================================================ BOOT */
