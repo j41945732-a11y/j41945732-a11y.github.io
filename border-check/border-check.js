@@ -793,7 +793,7 @@
     v.innerHTML = escapeHtml(title) + (sub ? '<small>' + escapeHtml(sub) + '</small>' : '');
     v.className = 'show ' + (ok ? 'ok' : 'no');
     clearTimeout(verdictTimer);
-    verdictTimer = setTimeout(function () { v.className = ''; }, ok ? 1050 : 600);
+    verdictTimer = setTimeout(function () { v.className = ''; }, ok ? 900 : 600);
   }
 
   /* ---------- inspect mode & pairing ---------- */

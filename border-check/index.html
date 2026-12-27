@@ -123,7 +123,7 @@ body.wide #stage{
 
 #traveler{position:absolute; left:7%; bottom:-8%; width:53%; height:95%; display:flex; align-items:flex-end; justify-content:center; padding:0; border-radius:8px; transition:opacity .2s;}
 #traveler svg{width:100%; height:100%; display:block; filter:drop-shadow(0 4px 6px rgba(0,0,0,.45));}
-#traveler.enter{animation:travIn .32s ease-out;}
+#traveler.enter{animation:travIn .26s ease-out;}
 @keyframes travIn{0%{opacity:0; transform:translateX(26px);}100%{opacity:1; transform:translateX(0);}}
 
 .bubble{
@@ -132,7 +132,7 @@ body.wide #stage{
   box-shadow:0 3px 10px rgba(0,0,0,.5), 0 0 0 1.5px rgba(0,0,0,.55); z-index:4; transition:transform .15s;
 }
 .bubble::after{content:''; position:absolute; left:-9px; bottom:6px; width:0; height:0; border:8px solid transparent; border-right:14px solid #fbf6e8; border-left:0; border-bottom-color:transparent; border-top-color:transparent; transform:rotate(18deg); filter:drop-shadow(-1px 0 0 rgba(0,0,0,.5));}
-.bubble.enter{animation:bubIn .3s ease-out;}
+.bubble.enter{animation:bubIn .24s ease-out;}
 @keyframes bubIn{0%{opacity:0; transform:scale(.7) translateY(6px);}100%{opacity:1; transform:scale(1) translateY(0);}}
 .bubble.mood-nervous{border-radius:12px 12px 12px 3px;}
 .bubble.mood-smiling{background:#fff9df;}
@@ -989,6 +989,6 @@ body.wide #stage{
 </div>
 <svg id="lines" aria-hidden="true"></svg>
 <div id="safeProbe"></div>
-<script src="border-check.js?v=20261228a"></script>
+<script src="border-check.js?v=20261228b"></script>
 </body>
 </html>
