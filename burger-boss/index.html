@@ -562,6 +562,48 @@ button:active{filter:brightness(.94);}
 .pill.rating .star{color:#e08a1c; font-size:.78rem;}
 .pill.rating.top{background:linear-gradient(#fff3c4,#ffd772); border-color:#e09a1c;}
 .pill.branch{background:linear-gradient(#1c7a4c,#0f5132); border-color:#ffd166; color:#ffe9a8; box-shadow:0 .1rem 0 rgba(8,45,26,.5), 0 0 .45rem rgba(255,209,102,.45);}
+/* ================= v7: 매장 전환 [1호점] [2호점] · 전체 보기 버튼 ================= */
+.storeSwitch{
+  display:flex; align-items:center; gap:.14rem; height:1.6rem; padding:.13rem; border-radius:.95rem; pointer-events:auto;
+  background:linear-gradient(#fff8e8,#fdecc9); border:.12rem solid var(--line); box-shadow:0 .1rem 0 rgba(90,55,20,.34);
+}
+.sbtn{
+  height:1.34rem; padding:0 .48rem; border-radius:.7rem; font-size:.66rem; font-weight:900; color:#7a5a30;
+  display:flex; align-items:center; gap:.12rem; white-space:nowrap; pointer-events:auto; position:relative;
+}
+.sbtn.on{background:linear-gradient(#ffe08a,#f2b63c); color:#3d2712; box-shadow:0 .08rem 0 rgba(130,80,15,.5);}
+#btnStore2.on{background:linear-gradient(#1c7a4c,#0f5132); color:#ffe9a8; box-shadow:0 .08rem 0 rgba(8,45,26,.55), 0 0 .35rem rgba(255,209,102,.5);}
+.sbtn.earn::after{
+  content:'₩'; position:absolute; top:-.42rem; right:-.12rem; width:.86rem; height:.86rem; border-radius:50%;
+  background:#2e8f45; color:#fff; font-size:.5rem; font-weight:900; display:flex; align-items:center; justify-content:center;
+  border:.08rem solid #fff6e2; animation:blink .8s infinite alternate;
+}
+#btnFull.on{background:linear-gradient(#ffe08a,#f2b63c); border-color:#a8671b; box-shadow:0 .14rem 0 rgba(130,80,15,.55), 0 0 .5rem rgba(255,200,80,.75);}
+.mStore{
+  display:inline-flex; align-items:center; margin-left:.35rem; padding:.12rem .46rem; border-radius:.6rem;
+  font-size:.62rem; font-weight:900; vertical-align:middle; white-space:nowrap;
+  background:linear-gradient(#fff0c2,#ffd772); color:#7a4a10; border:.08rem solid #e08a1c;
+}
+.mStore.s2{background:linear-gradient(#1c7a4c,#0f5132); color:#ffe9a8; border-color:#ffd166;}
+.sBranch{background:#fff3da; border:.08rem dashed #d9b06a; border-radius:.6rem; padding:.05rem .45rem; margin:.12rem 0 .05rem;}
+.sBranch .sRow{padding:.12rem 0; font-size:.68rem;}
+.sBranch .sRow b{color:#b45309;}
+/* v7: 낮은 화면(852x393)에서도 정산서가 한눈에 들어오게 촘촘히 */
+@media (max-height:460px){
+  .settleCard{max-height:98vh;}
+  .settleCard .sHead{padding:.26rem .8rem .16rem; font-size:.86rem;}
+  .settleCard .sBody{padding:0 .8rem .08rem;}
+  .settleCard .sRow{font-size:.68rem; padding:.07rem 0;}
+  .settleCard .sSep{margin:.17rem 0;}
+  .settleCard .sRow.total{font-size:.82rem; padding-top:.12rem;}
+  .settleCard .sRow.total b{font-size:.98rem;}
+  .settleCard .sWageList{font-size:.54rem; line-height:1.32;}
+  .settleCard .sBranch{padding:.02rem .4rem; margin:.06rem 0 .02rem;}
+  .settleCard .sBranch .sRow{font-size:.63rem; padding:.055rem 0;}
+  .settleCard .sShort{font-size:.58rem; padding:.08rem 0;}
+  .settleCard .sBtns{padding:.28rem .7rem calc(.32rem + env(safe-area-inset-bottom));}
+  .settleCard .mBtn{min-height:2.15rem; font-size:.8rem;}
+}
 .tb .dot{position:absolute; top:-.28rem; right:-.28rem; width:.85rem; height:.85rem; border-radius:50%; background:#f2b63c; border:.12rem solid #fff6e2; box-shadow:0 0 .35rem rgba(255,190,60,.9); animation:blink .6s infinite alternate;}
 
 /* ================= v5: 🛵 배달 배지 · 드로어 ================= */
@@ -711,14 +753,18 @@ body.portrait #rotateOverlay{display:flex;}
       <button class="tb" id="btnMemo" aria-label="불편 버그 메모">📝<span id="memoBadge" class="hidden">0</span></button>
       <button class="tb" id="btnSound" aria-label="소리 켜기 끄기" aria-pressed="false">🔊</button>
       <button class="tb" id="btnPause" aria-label="일시정지">⏸</button>
-      <button class="tb" id="btnFull" aria-label="전체화면">⛶</button>
+      <button class="tb" id="btnFull" aria-label="매장 전체 보기" title="매장 전체 보기" aria-pressed="false">⛶</button>
     </div>
     <div class="pill closing hidden" id="pillClosing"><span>🌙</span><span id="closingTxt">마감 · 남은 0명</span></div>
   </div>
 
   <div id="leftSub" class="hidden">
     <div class="pill small rating" id="pillRating"><span class="star">★</span><span id="ratingTxt">4.5</span></div>
-    <div class="pill small branch hidden" id="pillBranch"><span>🏪</span><span>2호점</span></div>
+    <!-- v7: 2호점 오픈 후에만 보이는 매장 전환 토글 -->
+    <div class="storeSwitch hidden" id="storeSwitch" role="group" aria-label="매장 전환">
+      <button class="sbtn on" id="btnStore1" data-store="0" aria-pressed="true">🏠 1호점</button>
+      <button class="sbtn" id="btnStore2" data-store="1" aria-pressed="false">🏪 2호점</button>
+    </div>
   </div>
 
   <div id="anchors">
@@ -810,7 +856,7 @@ body.portrait #rotateOverlay{display:flex;}
 <div id="shopModal" class="modal hidden">
   <div class="card shopCard">
     <div class="mHead">
-      <div class="mTitle">🛠 알바 · 상점</div>
+      <div class="mTitle">🛠 알바 · 상점 <span id="shopStore" class="mStore">🏠 1호점 관리 중</span></div>
       <div class="mCash">보유 <b id="shopCash">₩0</b></div>
       <button id="shopClose" class="xBtn" aria-label="닫기">✕</button>
     </div>
@@ -839,6 +885,11 @@ body.portrait #rotateOverlay{display:flex;}
       <div class="sRow"><span>💰 매출</span><b id="stRev">₩0</b></div>
       <div class="sRow"><span>✨ 팁 · 콤보</span><b id="stTip">+₩0</b></div>
       <div class="sRow"><span>🛵 배달 보너스</span><b id="stDelivPay">+₩0</b></div>
+      <div class="sRow" id="stPassiveRow"><span>🏪 자동 매출 (무인 매장)</span><b id="stPassive">+₩0</b></div>
+      <div id="stBranch" class="sBranch hidden">
+        <div class="sRow brRow"><span>🏠 1호점 매출</span><b id="stRev1">₩0</b></div>
+        <div class="sRow brRow"><span>🏪 2호점 매출</span><b id="stRev2">₩0</b></div>
+      </div>
       <div class="sRow minus"><span>🥬 재료비</span><b id="stIng">-₩0</b></div>
       <div class="sRow minus"><span>🧑‍🍳 알바 일당</span><b id="stWage">-₩0</b></div>
       <div id="stWageList" class="sWageList"></div>
@@ -896,6 +947,6 @@ body.portrait #rotateOverlay{display:flex;}
 </div>
 
 <script src="three.min.js"></script>
-<script src="burger-boss.js?v=20261227d"></script>
+<script src="burger-boss.js?v=20261227e"></script>
 </body>
 </html>

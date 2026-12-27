@@ -89,12 +89,36 @@
   const BRANCH2_MIN_MISSIONS = 3;
   const DELIV = { bonusPct: [0.35, 0.40, 0.45, 0.50], storeTip: 0.20, window: 50, pop: 0.10, dip: 0.20, minRating: 3.0, maxRating: 5.0 };
   const round1 = n => Math.round(n * 10) / 10;
-  const priceAt = n => G.storeLevel >= 2 ? Math.round(n * 1.25 / 100) * 100 : n;
+
+  /* ---------------- v7: 🏪 매장(1호점 본점 / 2호점 드라이브스루) 분리 운영 ---------------- */
+  /* 활성 매장이 2호점이면 메뉴 가격 +25% (1호점은 기본 가격) */
+  const isBranch2 = () => G.activeStore === 1;
+  const priceAt = n => isBranch2() ? Math.round(n * 1.25 / 100) * 100 : n;
+  const STORE_NAME = ['1호점', '2호점'];
+  const STORE_ICON = ['🏠', '🏪'];
+  /* 무인 매장 자동 매출: 알바 일당 합계 × grossMul (재료비 추정 ingEst 차감) = 하루 자동 순매출, 일당을 빼고도 플러스가 남도록.
+     무인 매장은 일당을 빼면 손해가 나면 안 되므로 grossMul(1 - ingEst) ≈ 1.5 → 일당의 약 1.5배(2호점은 +25%)가 자동 매출로 들어옵니다. */
+  const PASSIVE = { grossMul: 2.3, ingEst: 0.35, store2Bonus: 0.25 };
+  function freshStaff() { return { grill: { hired: false, lv: 1 }, fry: { hired: false, lv: 1 }, assemble: { hired: false, lv: 1 }, counter: { hired: false, lv: 1 } }; }
+  function freshUp() { return { grillSpeed: 0, grillSlots: 0, frySpeed: 0, frySlots: 0, menuBacon: 0, menuDouble: 0, menuCola: 0 }; }
+  function emptyStats() { return { served: 0, missed: 0, rev: 0, tip: 0, deliver: 0, delivMissed: 0, delivPay: 0, ingCost: 0, passive: 0 }; }
+  function makeStore() { return { staff: freshStaff(), up: freshUp(), live: null, statsDay: emptyStats() }; }
+  function storeStaffCount(s) { return s ? STAFF_ORDER.filter(r => s.staff[r].hired).length : 0; }
+  /* 무인 매장 자동 매출 (원/초) — 알바가 1명 이상 있을 때만, 절대 음수 없음 */
+  function passiveDaily(s, idx) {
+    if (!s) return 0;
+    let w = 0;
+    for (const role of STAFF_ORDER) if (s.staff[role].hired) w += wageOf(role, s.staff[role].lv);
+    if (w <= 0) return 0;
+    const net = w * PASSIVE.grossMul * (1 - PASSIVE.ingEst) * (idx === 1 ? (1 + PASSIVE.store2Bonus) : 1);
+    return Math.max(0, net);
+  }
+  function passiveRate(s, idx) { return passiveDaily(s, idx) / CFG.dayLen; }
   const MISSIONS = [
     { id: 'sales30k', ico: '💰', name: '누적 매출 ₩30,000', short: '누적 매출 ₩30,000', target: 30000, reward: 5000, prog: () => G.totalSales, fmt: v => fmtW(v) },
     { id: 'deliver3', ico: '🛵', name: '배달 주문 3건 완료', short: '배달 주문 3건 완료', target: 3, reward: 8000, prog: () => G.deliveryCount, fmt: v => v + '건' },
     { id: 'combo5', ico: '⭐', name: '콤보 x5 달성', short: '콤보 x5 달성', target: 5, reward: 4000, prog: () => Math.max(G.bestCombo, G.combo), fmt: v => 'x' + v },
-    { id: 'hire3', ico: '🧑‍🍳', name: '알바 3명 고용', short: '알바 3명 고용', target: 3, reward: 6000, prog: () => staffCount(), fmt: v => v + '명' },
+    { id: 'hire3', ico: '🧑‍🍳', name: '알바 3명 고용', short: '알바 3명 고용', target: 3, reward: 6000, prog: () => totalStaffCount(), fmt: v => v + '명' },
     { id: 'serve20', ico: '🍔', name: '손님 20명 서빙', short: '손님 20명 서빙', target: 20, reward: 5000, prog: () => G.totalServed, fmt: v => v + '명' },
     { id: 'sales100k', ico: '🏆', name: '누적 매출 ₩100,000', short: '누적 매출 ₩100,000', target: 100000, reward: 12000, prog: () => G.totalSales, fmt: v => fmtW(v) },
   ];
@@ -135,11 +159,13 @@
   function defaultSave() {
     return {
       v: 1, day: 1, cash: STARTER_CASH, bestCombo: 0, bestDayRev: 0, totalServed: 0,
-      up: { grillSpeed: 0, grillSlots: 0, frySpeed: 0, frySlots: 0, menuBacon: 0, menuDouble: 0, menuCola: 0 },
-      staff: { grill: { hired: false, lv: 1 }, fry: { hired: false, lv: 1 }, assemble: { hired: false, lv: 1 }, counter: { hired: false, lv: 1 } },
+      up: freshUp(),
+      staff: freshStaff(),
       muted: false,
       /* v5 (기존 v1 저장에는 없어도 기본값으로 안전하게 로드) */
       totalSales: 0, deliveryCount: 0, rating: 4.5, storeLevel: 1, missionsClaimed: [],
+      /* v7: 활성 매장 인덱스 (0 = 1호점 본점, 1 = 2호점 드라이브스루) — 매장별 상태는 G.stores[] */
+      activeStore: 0,
     };
   }
 
@@ -155,14 +181,26 @@
     grill: { slots: [0, 1, 2, 3].map(() => ({ patty: null })) },
     fry: { baskets: [0, 1].map(() => ({ st: 'empty', p: 0, by: 'player', perf: false })) },
     cola: { pouring: false, p: 0, by: 'player', time: 1 },
-    statsDay: { served: 0, missed: 0, rev: 0, tip: 0, deliver: 0, delivMissed: 0, delivPay: 0, ingCost: 0 },
+    statsDay: emptyStats(),
     staffT: { assemble: 0, serve: 0 },
     spawnT: 1.2,
     isClosing: false, closeGrace: 0,
     settle: null,
     /* v5: 배달 주문 런타임 */
     delivery: null, delivOpen: false, delivT: 6, delivSeq: 0,
+    /* v7: 매장별 상태 — G.stores[0] = 1호점 본점, G.stores[1] = 2호점 드라이브스루(개점 전 null) */
+    /* 스토어 객체: { staff, up, live(다른 매장에 있을 때의 작업 스냅샷), statsDay } */
+    stores: null,
+    lastStation: 'grill',
   });
+  /* 지금 플레이 중인 매장의 staff / up / statsDay 는 G.staff / G.up / G.statsDay 와 같은 객체를 공유한다 */
+  G.stores = [{ staff: G.staff, up: G.up, live: null, statsDay: G.statsDay }, null];
+  function setStatsDay(o) {
+    G.statsDay = o;
+    const s = G.stores && G.stores[G.activeStore];
+    if (s) s.statsDay = o;
+  }
+  function activeStoreObj() { return G.stores ? G.stores[G.activeStore] : null; }
   let hasSave = false;
   let loadedPhase = null, loadedSnap = null; // v6: 저장된 진행 스냅샷(영업·마감·정산)
   let lastSaveAt = 0, saveCount = 0, glLostAt = 0;
@@ -179,9 +217,9 @@
     return {
       dayClock: +G.dayClock.toFixed(2), combo: G.combo, orderSeq: G.orderSeq,
       spawnT: +(+G.spawnT).toFixed(2), isClosing: !!G.isClosing, closeGrace: +(+G.closeGrace).toFixed(2),
-      focus: camFocus,
+      focus: camFocus, lastStation: lastStation, activeStore: G.activeStore,
       staffT: { assemble: +(+G.staffT.assemble).toFixed(2), serve: +(+G.staffT.serve).toFixed(2) },
-      statsDay: Object.assign({ served: 0, missed: 0, rev: 0, tip: 0, deliver: 0, delivMissed: 0, delivPay: 0, ingCost: 0 }, G.statsDay),
+      statsDay: Object.assign(emptyStats(), G.statsDay),
       queue: G.queue.map(o => ({ id: o.id, menu: o.menu, fries: !!o.fries, cola: !!o.cola, total: o.total, pat: +(+o.pat).toFixed(2), maxPat: o.maxPat, state: 'wait', face: o.face || null })),
       tray: { burger: G.tray.burger ? Object.assign({}, G.tray.burger) : null, fries: G.tray.fries | 0, cola: G.tray.cola | 0, fryPerfect: !!G.tray.fryPerfect },
       warmer: G.warmer.map(w => w ? { perfect: !!w.perfect } : null),
@@ -198,11 +236,23 @@
   function save() {
     try {
       const phase = currentPhase();
+      /* v7: 매장별 상태 저장 — 활성 매장의 작업 스냅샷은 위 snap에, 비활성 매장의 작업 스냅샷은 live에 담긴다 */
+      const storesOut = G.stores.map((s, i) => {
+        if (!s) return null;
+        const act = i === G.activeStore;
+        return {
+          staff: act ? G.staff : s.staff, up: act ? G.up : s.up,
+          statsDay: act ? G.statsDay : s.statsDay,
+          live: act ? null : (s.live || null),
+        };
+      });
       const d = {
         v: 1, day: G.day, cash: Math.round(G.cash), bestCombo: G.bestCombo, bestDayRev: G.bestDayRev,
         totalServed: G.totalServed, up: G.up, staff: G.staff, muted: G.muted,
         totalSales: Math.round(G.totalSales), deliveryCount: G.deliveryCount, rating: round1(G.rating),
         storeLevel: G.storeLevel === 2 ? 2 : 1, missionsClaimed: G.missionsClaimed.slice(),
+        activeStore: G.activeStore === 1 ? 1 : 0,
+        stores: storesOut,
         /* v6: 진행 중(영업·마감·정산) 스냅샷 — 새로고침/WebGL 복구 후에도 그대로 이어서 */
         phase: phase,
         shopUnlocked: phase === 'settlement',
@@ -227,20 +277,31 @@
       return d;
     } catch (e) { return null; }
   }
+  function readStoreStaff(src, dst) {
+    if (!src) return;
+    for (const r of STAFF_ORDER) {
+      if (src[r]) { dst[r].hired = !!src[r].hired; dst[r].lv = clamp(src[r].lv | 0 || 1, 1, CFG.maxStaffLv); }
+    }
+  }
+  function readStoreUp(src) {
+    const up = Object.assign(freshUp(), src || {});
+    for (const k of UP_KEYS) up[k] = clamp(Math.round(+up[k] || 0), 0, UPS[k].max);
+    return up;
+  }
+  function readStatsDay(src) {
+    const d = Object.assign(emptyStats(), src || {});
+    d.served = d.served | 0; d.missed = d.missed | 0; d.deliver = d.deliver | 0; d.delivMissed = d.delivMissed | 0;
+    d.rev = +d.rev || 0; d.tip = +d.tip || 0; d.delivPay = +d.delivPay || 0; d.ingCost = +d.ingCost || 0; d.passive = +d.passive || 0;
+    return d;
+  }
   function applyLoadedSave() {
     const sv = loadSave();
     if (!sv) return;
-    const base = defaultSave();
     G.day = Math.max(1, sv.day | 0 || 1);
     G.cash = isFinite(+sv.cash) ? Math.max(-50000, Math.round(+sv.cash)) : STARTER_CASH; // v5: 재료비로 마이너스 잔고 허용
     G.bestCombo = +sv.bestCombo || 0;
     G.bestDayRev = +sv.bestDayRev || 0;
     G.totalServed = +sv.totalServed || 0;
-    G.up = Object.assign(base.up, sv.up || {});
-    G.staff = base.staff;
-    if (sv.staff) for (const r of STAFF_ORDER) {
-      if (sv.staff[r]) { G.staff[r].hired = !!sv.staff[r].hired; G.staff[r].lv = clamp(sv.staff[r].lv | 0 || 1, 1, CFG.maxStaffLv); }
-    }
     G.muted = !!sv.muted;
     /* v5 필드: 구버전 세이브에는 없으므로 기본값으로 매끄럽게 이어짐 */
     G.totalSales = Math.max(0, +sv.totalSales || 0);
@@ -248,13 +309,35 @@
     G.rating = clamp(isFinite(+sv.rating) && +sv.rating > 0 ? +sv.rating : 4.5, DELIV.minRating, DELIV.maxRating);
     G.storeLevel = sv.storeLevel === 2 ? 2 : 1;
     G.missionsClaimed = Array.isArray(sv.missionsClaimed) ? sv.missionsClaimed.filter(id => !!missionById(id)) : [];
+    /* v7: 매장별 상태 로드 — v7 저장이면 stores[], v5/v6 저장이면 최상위 staff/up을 1호점(본점)으로 이관(진행 손실 0) */
+    if (Array.isArray(sv.stores) && sv.stores[0]) {
+      const s0 = makeStore(); readStoreStaff(sv.stores[0].staff, s0.staff); s0.up = readStoreUp(sv.stores[0].up); s0.statsDay = readStatsDay(sv.stores[0].statsDay);
+      s0.live = (sv.stores[0].live && typeof sv.stores[0].live === 'object') ? sv.stores[0].live : null;
+      let s1 = null;
+      if (G.storeLevel >= 2) {
+        s1 = makeStore();
+        if (sv.stores[1]) {
+          readStoreStaff(sv.stores[1].staff, s1.staff); s1.up = readStoreUp(sv.stores[1].up); s1.statsDay = readStatsDay(sv.stores[1].statsDay);
+          s1.live = (sv.stores[1].live && typeof sv.stores[1].live === 'object') ? sv.stores[1].live : null;
+        }
+      }
+      G.stores = [s0, s1];
+    } else {
+      /* v5/v6 → v7 이관: 기존 알바·장비·메뉴는 1호점에 그대로, 2호점은 Lv.0 새 매장으로 시작 */
+      const s0 = makeStore(); readStoreStaff(sv.staff, s0.staff); s0.up = readStoreUp(sv.up);
+      G.stores = [s0, G.storeLevel >= 2 ? makeStore() : null];
+    }
+    G.activeStore = (sv.activeStore === 1 && G.storeLevel >= 2 && G.stores[1]) ? 1 : 0;
+    G.staff = G.stores[G.activeStore].staff;
+    G.up = G.stores[G.activeStore].up;
     /* v6: 진행 중 스냅샷이 있으면 로드 직후 그대로 이어서 복원 */
     loadedPhase = null; loadedSnap = null;
     const snap = sv.snap && typeof sv.snap === 'object' ? sv.snap : null;
     if (snap && (sv.phase === 'playing' || sv.phase === 'closing' || sv.phase === 'settlement')) {
       loadedPhase = sv.phase; loadedSnap = snap;
     }
-    const legacyProgress = G.totalServed > 0 || G.day > 1 || G.cash !== STARTER_CASH || Object.values(G.up).some(v => v > 0) || STAFF_ORDER.some(r => G.staff[r].hired)
+    const legacyProgress = G.totalServed > 0 || G.day > 1 || G.cash !== STARTER_CASH || Object.values(G.stores[0].up).some(v => v > 0) || STAFF_ORDER.some(r => G.stores[0].staff[r].hired)
+      || (G.stores[1] && STAFF_ORDER.some(r => G.stores[1].staff[r].hired))
       || G.totalSales > 0 || G.deliveryCount > 0 || G.storeLevel === 2 || G.missionsClaimed.length > 0;
     hasSave = !!loadedPhase || legacyProgress;
   }
@@ -290,21 +373,20 @@
     }
     return g;
   }
-  function restoreSnapshot(snap, phase) {
+  function restoreSnapshot(snap, phase, keepDayState) {
     snap = snap || {};
     const sd = snap.statsDay || {};
-    G.dayClock = clamp(+snap.dayClock || 0, 0, CFG.dayLen);
+    if (!keepDayState) {
+      G.dayClock = clamp(+snap.dayClock || 0, 0, CFG.dayLen);
+      G.isClosing = !!snap.isClosing || phase === 'closing';
+      G.closeGrace = (snap.closeGrace != null && isFinite(+snap.closeGrace)) ? +snap.closeGrace : 0.6;
+      if (G.isClosing && G.closeGrace <= 0) G.closeGrace = 0.6;
+    }
     G.combo = Math.max(0, snap.combo | 0);
-    G.orderSeq = Math.max(0, snap.orderSeq | 0);
+    G.orderSeq = Math.max(G.orderSeq | 0, snap.orderSeq | 0);
     G.spawnT = (snap.spawnT != null && isFinite(+snap.spawnT)) ? +snap.spawnT : 1.2;
-    G.isClosing = !!snap.isClosing || phase === 'closing';
-    G.closeGrace = (snap.closeGrace != null && isFinite(+snap.closeGrace)) ? +snap.closeGrace : 0.6;
-    if (G.isClosing && G.closeGrace <= 0) G.closeGrace = 0.6;
     G.staffT = { assemble: +((snap.staffT && snap.staffT.assemble) || 0), serve: +((snap.staffT && snap.staffT.serve) || 0) };
-    G.statsDay = {
-      served: sd.served | 0, missed: sd.missed | 0, rev: +sd.rev || 0, tip: +sd.tip || 0,
-      deliver: sd.deliver | 0, delivMissed: sd.delivMissed | 0, delivPay: +sd.delivPay || 0, ingCost: +sd.ingCost || 0,
-    };
+    setStatsDay(readStatsDay(sd));
 
     /* 손님 줄 + 3D 손님 다시 세우기 */
     for (const old of G.queue) { const c = custObjs.get(old.id); if (c) removeObjFromScene(c.group); }
@@ -399,7 +481,10 @@
     if (!phase || !snap) return false;
     EL.titleScreen.classList.add('hidden');
     G.started = true;
-    setFocus((snap.focus && CAM[snap.focus]) ? snap.focus : 'grill', true);
+    const f = (snap.focus && CAM[snap.focus]) ? snap.focus : 'grill';
+    lastStation = (snap.lastStation && CAM[snap.lastStation] && snap.lastStation !== 'overview') ? snap.lastStation : (f !== 'overview' ? f : 'grill');
+    G.lastStation = lastStation;
+    setFocus(f, true);
     applyMute();
     for (const role of STAFF_ORDER) if (G.staff[role].hired) { spawnStaffModel(role); if (V.staff[role]) V.staff[role].pop = 1; }
     restoreSnapshot(snap, phase);
@@ -412,16 +497,18 @@
       if (s) {
         G.settle = {
           day: (s.day | 0) || G.day, served: s.served | 0, missed: s.missed | 0, deliver: s.deliver | 0, delivMissed: s.delivMissed | 0,
-          rev: +s.rev || 0, tip: +s.tip || 0, delivPay: +s.delivPay || 0, ingCost: +s.ingCost || 0,
+          rev: +s.rev || 0, tip: +s.tip || 0, delivPay: +s.delivPay || 0, ingCost: +s.ingCost || 0, passive: +s.passive || 0,
           wage: +s.wage || 0, wageList: Array.isArray(s.wageList) ? s.wageList : [], net: +s.net || 0,
           cash: Math.round(+s.cash || G.cash), short: !!s.short, rating: +s.rating || G.rating,
+          byStore: Array.isArray(s.byStore) ? s.byStore : null,
         };
       } else {
         const sd = G.statsDay;
         G.settle = {
           day: G.day, served: sd.served, missed: sd.missed, deliver: sd.deliver, delivMissed: sd.delivMissed,
-          rev: sd.rev, tip: sd.tip, delivPay: sd.delivPay, ingCost: sd.ingCost, wage: 0, wageList: [],
-          net: sd.rev + sd.tip + sd.delivPay - sd.ingCost, cash: Math.round(G.cash), short: false, rating: G.rating,
+          rev: sd.rev, tip: sd.tip, delivPay: sd.delivPay, ingCost: sd.ingCost, passive: sd.passive || 0, wage: 0, wageList: [],
+          net: sd.rev + sd.tip + sd.delivPay + (sd.passive || 0) - sd.ingCost, cash: Math.round(G.cash), short: false, rating: G.rating,
+          byStore: null,
         };
       }
       G.settleOpen = false;
@@ -442,11 +529,12 @@
   /* ---------------- DOM refs ---------------- */
   const EL = {};
   ['dayTxt', 'cashTxt', 'comboTxt', 'pillCombo', 'pillDay', 'pillCash', 'dayFill', 'pillClosing', 'closingTxt', 'btnShop', 'btnMemo', 'btnSound', 'btnPause', 'btnFull', 'memoBadge', 'shopDot',
-    'pillRating', 'ratingTxt', 'pillBranch', 'leftSub', 'btnDeliv', 'delivSec', 'delivBar', 'delivDrawer',
+    'pillRating', 'ratingTxt', 'storeSwitch', 'btnStore1', 'btnStore2', 'leftSub', 'btnDeliv', 'delivSec', 'delivBar', 'delivDrawer',
     'anchors', 'bub0', 'chipGrill', 'chipFry', 'chipAssemble', 'chipCounter', 'floats', 'recipeStrip', 'rsWho', 'rsChips', 'rsNext',
     'btnTrayTrash', 'tabs', 'toast', 'titleScreen', 'btnStart', 'startMeta', 'btnReset', 'pauseOverlay',
-    'shopModal', 'shopCash', 'shopClose', 'shopTabStaff', 'shopTabGear', 'shopTabMission', 'shopBody', 'shopBodyWrap', 'shopScrollCue',
+    'shopModal', 'shopCash', 'shopClose', 'shopTabStaff', 'shopTabGear', 'shopTabMission', 'shopBody', 'shopBodyWrap', 'shopScrollCue', 'shopStore',
     'settleModal', 'stDay', 'stServed', 'stMissed', 'stDeliv', 'stRev', 'stTip', 'stDelivPay', 'stIng', 'stWage', 'stWageList', 'stNet', 'stCash', 'stShort', 'settleShop', 'settleNext',
+    'stBranch', 'stRev1', 'stRev2', 'stPassiveRow', 'stPassive',
     'memoWrap', 'memoSheet', 'memoHead', 'memoCount', 'memoHeadClose', 'memoBody', 'memoCtx', 'memoCats', 'memoText', 'memoSave', 'memoHint', 'memoList', 'memoCopyBox',
     'memoConfirm', 'memoFoot', 'memoClearYes', 'memoClearNo', 'memoCopy', 'memoClear', 'memoClose', 'btnCola', 'btnServe', 'btnUndo', 'btnBoardClear', 'plateCnt', 'fryHeldBadge'
   ].forEach(id => { EL[id] = $(id); });
@@ -717,7 +805,9 @@
     camera.lookAt(0, 1.41, 0.05);
 
     /* lights */
-    scene.add(new THREE.HemisphereLight(0xfff0d2, 0x8a6a48, 0.21));
+    const hemi = new THREE.HemisphereLight(0xfff0d2, 0x8a6a48, 0.21);
+    scene.add(hemi);
+    V.hemiLight = hemi;
     const dl = new THREE.DirectionalLight(0xffe4bc, 0.46);
     dl.position.set(2.8, 3.8, 2.1);
     dl.target.position.set(-0.2, 0.8, -0.3);
@@ -731,6 +821,7 @@
     const roomL = new THREE.PointLight(0xffc98c, 0.17, 6, 2);
     roomL.position.set(0.2, 1.7, -2.4);
     scene.add(roomL);
+    V.themeLight = roomL;
 
     /* materials */
     const wallM = M(0xe6cb9f, { r: 0.95 });
@@ -832,6 +923,52 @@
     box(0.04, 0.94, 0.04, neonG, -1.218, 1.45, -0.975, b2);
     box(0.04, 0.94, 0.04, neonG, 1.218, 1.45, -0.975, b2);
     box(5.24, 0.032, 0.03, neonY, 0, 0.335, 0.708, b2);
+    /* v7: 2호점 전용 에메랄드·골드 인테리어 — 에이웍·백월 패널·카운터 패널·러너 카페트·드라이브스루 사인 */
+    const emPanelM = M(0x146c43, { r: 0.82 });
+    const emDarkM = M(0x0c4a2d, { r: 0.82 });
+    const goldM = M(0xffd166, { r: 0.5, emissive: 0xc9961f, ei: 0.45 });
+    // 1) 픽업 창 위 에메랄드·골드 줄무늬 에이웍
+    for (let k = 0; k < 9; k++) {
+      const aw = box(0.28, 0.045, 0.34, k % 2 ? goldM : emPanelM, -1.12 + k * 0.28, 2.045, -0.70, b2);
+      aw.rotation.x = 0.42;
+    }
+    box(2.56, 0.05, 0.035, goldM, 0, 2.075, -0.845, b2);
+    // 2) 좌우 주방 벽 에메랄드 패널 + 골드 트림 (핑크 타일 밴드 자리)
+    for (const sx of [-2.33, 2.33]) {
+      box(2.14, 0.56, 0.022, emPanelM, sx, 1.23, -0.994, b2);
+      box(2.14, 0.035, 0.028, goldM, sx, 1.515, -0.992, b2);
+      box(2.14, 0.035, 0.028, goldM, sx, 0.945, -0.992, b2);
+    }
+    // 3) 카운터 앞면 에메랄드 패널 + 골드 띠
+    box(5.22, 0.20, 0.018, emDarkM, 0, 0.46, 0.716, b2);
+    box(5.22, 0.026, 0.024, goldM, 0, 0.568, 0.717, b2);
+    box(5.22, 0.026, 0.024, goldM, 0, 0.352, 0.717, b2);
+    // 4) 카운터 앞 바닥 러너 카페트 (에메랄드 + 골드 테두리) — 전체 보기 카메라에 보이는 바닥 구간
+    const carpetM = M(0x0f5a37, { r: 0.95 });
+    box(3.4, 0.012, 0.58, carpetM, 0, 0.008, 1.12, b2, false, true);
+    box(3.4, 0.014, 0.045, goldM, 0, 0.009, 1.40, b2); box(3.4, 0.014, 0.045, goldM, 0, 0.009, 0.85, b2);
+    box(0.045, 0.014, 0.58, goldM, -1.68, 0.009, 1.12, b2); box(0.045, 0.014, 0.58, goldM, 1.68, 0.009, 1.12, b2);
+    // 5) 드라이브스루 사인 (오른쪽 패널) + 2호점 별 배지 (왼쪽 패널)
+    const dtTex = canvasTex(512, 192, (g, w, h) => {
+      g.fillStyle = '#0b3d26'; g.fillRect(0, 0, w, h);
+      g.strokeStyle = '#ffd166'; g.lineWidth = 12; g.strokeRect(8, 8, w - 16, h - 16);
+      g.fillStyle = '#ffe066'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.font = '900 58px Jua, "Noto Sans CJK KR", sans-serif';
+      g.fillText('DRIVE-THRU →', w / 2, h / 2 + 4);
+    });
+    const dtSign = new THREE.Mesh(new THREE.PlaneGeometry(0.96, 0.36), new THREE.MeshBasicMaterial({ map: dtTex }));
+    dtSign.position.set(2.33, 1.23, -0.98); b2.add(dtSign);
+    const s2Tex = canvasTex(512, 192, (g, w, h) => {
+      g.fillStyle = '#0b3d26'; g.fillRect(0, 0, w, h);
+      g.strokeStyle = '#ffd166'; g.lineWidth = 12; g.strokeRect(8, 8, w - 16, h - 16);
+      g.fillStyle = '#ffe066'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.font = '900 62px Jua, "Noto Sans CJK KR", sans-serif';
+      g.fillText('★ 2호점 ★', w / 2, 68);
+      g.fillStyle = '#eafff2'; g.font = '700 30px Jua, "Noto Sans CJK KR", sans-serif';
+      g.fillText('BURGER & FRIES', w / 2, 142);
+    });
+    const s2Sign = new THREE.Mesh(new THREE.PlaneGeometry(0.96, 0.36), new THREE.MeshBasicMaterial({ map: s2Tex }));
+    s2Sign.position.set(-2.33, 1.23, -0.98); b2.add(s2Sign);
     // 에메랄드 · 골드 분위기 조명
     const gl = new THREE.PointLight(0x2ecc8f, 0.26, 6, 2); gl.position.set(-0.9, 1.6, -1.8); b2.add(gl);
     const yl = new THREE.PointLight(0xffc94a, 0.24, 6, 2); yl.position.set(0.9, 1.45, -1.9); b2.add(yl);
@@ -1246,21 +1383,42 @@
   /* ============================================================
      CAMERA
      ============================================================ */
+  /* v7: overview = 매장 전체 보기 카메라 — 천장 가까이 높이·뒤로 빼서 매장 전체(그릴·조립·튀김·보관대·콜라·카운터·알바·손님)를 한 화면에 내려다본다 */
   const CAM = {
-    overview: { p: new THREE.Vector3(0, 1.95, 1.92), l: new THREE.Vector3(0, 1.41, 0.05) },
+    overview: { p: new THREE.Vector3(0, 2.42, 3.15), l: new THREE.Vector3(0, 0.80, -0.55) },
     grill: { p: new THREE.Vector3(-0.76, 1.42, 0.98), l: new THREE.Vector3(-1.10, 0.99, 0.14) },
     assemble: { p: new THREE.Vector3(-0.15, 1.70, 1.45), l: new THREE.Vector3(-0.15, 0.98, 0.22) },
     fry: { p: new THREE.Vector3(1.12, 1.38, 1.05), l: new THREE.Vector3(1.12, 0.99, 0.25) },
     serve: { p: new THREE.Vector3(0.32, 1.36, 0.32), l: new THREE.Vector3(0.30, 1.02, -1.2) },
   };
+  const FOV = { overview: 60, station: 56 };
   let camFocus = 'overview';
+  let lastStation = 'grill';
   const camCur = { p: CAM.overview.p.clone(), l: CAM.overview.l.clone() };
   function setFocus(name, silent) {
-    if (!CAM[name] || name === 'overview') return;
+    if (!CAM[name]) return;
+    if (name !== 'overview') lastStation = name;
+    G.lastStation = lastStation;
     camFocus = name;
     document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.dataset.f === camFocus));
+    const ov = camFocus === 'overview';
+    if (EL.btnFull) {
+      EL.btnFull.classList.toggle('on', ov);
+      EL.btnFull.setAttribute('aria-pressed', ov ? 'true' : 'false');
+      EL.btnFull.setAttribute('aria-label', ov ? '매장 전체 보기 끄기' : '매장 전체 보기');
+      EL.btnFull.title = ov ? '매장 전체 보기 끄기' : '매장 전체 보기';
+    }
+    document.body.classList.toggle('overview', ov);
     if (!silent) sfx('click');
     updateRecipeStrip(true);
+    updateHUD();
+    updateAnchors();
+  }
+  /* v7: 오른쪽 위 ⛶ 버튼 = 매장 전체 보기(overview) 토글 (브라우저 전체화면 아님) */
+  function toggleOverview() {
+    if (!G.started) return;
+    if (camFocus === 'overview') setFocus(lastStation || 'grill');
+    else setFocus('overview');
   }
   function updateCamera(dt) {
     const tgt = CAM[camFocus] || CAM.overview;
@@ -1268,6 +1426,12 @@
     camCur.p.lerp(tgt.p, k); camCur.l.lerp(tgt.l, k);
     camera.position.set(camCur.p.x + Math.sin(clockT * 0.8) * 0.01, camCur.p.y + Math.sin(clockT * 1.25) * 0.006, camCur.p.z);
     camera.lookAt(camCur.l.x, camCur.l.y, camCur.l.z);
+    const wantFov = camFocus === 'overview' ? FOV.overview : FOV.station;
+    if (Math.abs(camera.fov - wantFov) > 0.01) {
+      camera.fov += (wantFov - camera.fov) * k;
+      if (Math.abs(camera.fov - wantFov) < 0.05) camera.fov = wantFov;
+      camera.updateProjectionMatrix();
+    }
   }
 
   /* ============================================================
@@ -1372,11 +1536,11 @@
     V.plateBtnEl = document.querySelector('.bin[data-ing="patty"]');
     addAnchor(V.plateBtnEl, K.plateX, 1.06, K.plateZ + 0.035, () => G.started && (camFocus === 'assemble' || camFocus === 'grill'), false, true);
 
-    // 주문 말풍선은 탭별로 비어 있는 자리에 고정 (튀김·서빙=왼쪽 아래, 그릴=오른쪽 위)
+    // 주문 말풍선은 탭별로 비어 있는 자리에 고정 (튀김·서빙·전체 보기=왼쪽 아래, 그릴=오른쪽 위)
     addDynAnchor(BUB[0].el, () => {
       const o = G.queue[0]; if (!o || !o.obj) return null;
       const fs = fsNow();
-      if (camFocus === 'fry' || camFocus === 'serve') return { screen: true, left: 8, bottom: dockBottomPad() };
+      if (camFocus === 'fry' || camFocus === 'serve' || camFocus === 'overview') return { screen: true, left: 8, bottom: dockBottomPad() };
       return { screen: true, right: 6, top: fs * 3.2 };
     }, () => G.started && camFocus !== 'assemble' && !!G.queue[0] && !!G.queue[0].obj);
     const chipEls = { grill: EL.chipGrill, fry: EL.chipFry, assemble: EL.chipAssemble, counter: EL.chipCounter };
@@ -1448,10 +1612,10 @@
     if (G.up.menuDouble) pool.push('double');
     let menu = 'classic';
     if (pool.length > 1) {
-      const premP = G.storeLevel >= 2 ? 0.66 : 0.5; // 2호점: 고가 메뉴 주문이 더 자주 들어옴
+      const premP = isBranch2() ? 0.66 : 0.5; // 2호점: 고가 메뉴 주문이 더 자주 들어옴
       if (Math.random() < premP) menu = pool[1 + Math.floor(Math.random() * (pool.length - 1))];
     }
-    const bias = Math.min(0.22, (G.day - 1) * 0.04) + (G.storeLevel >= 2 ? 0.12 : 0);
+    const bias = Math.min(0.22, (G.day - 1) * 0.04) + (isBranch2() ? 0.12 : 0);
     const wantFries = Math.random() < 0.58 + bias;
     const wantCola = G.up.menuCola ? Math.random() < 0.46 + bias : false;
     const total = priceAt(MENUS[menu].price) + (wantFries ? priceAt(FRIES.price) : 0) + (wantCola ? priceAt(COLA.price) : 0);
@@ -1921,6 +2085,8 @@
   /* ---------- staff ---------- */
   function bounceStaff(role) { const c = V.staff[role]; if (c) c.workT = 0.35; }
   function staffCount() { return STAFF_ORDER.filter(r => G.staff[r].hired).length; }
+  /* v7: 두 매장 알바 합계 (미션용) */
+  function totalStaffCount() { return G.stores.reduce((n, s) => n + (s ? storeStaffCount(s) : 0), 0); }
   /* 알바가 지금 실제로 일하고 있는 중인지 (빨간 알림 대신 작은 '조리 중' 표시용) */
   function staffBusy(role) {
     if (!G.staff[role] || !G.staff[role].hired || !G.started || !G.running) return false;
@@ -2093,7 +2259,7 @@
   function deliveryEligible() {
     return !!(G.started && G.running && !G.isClosing && !G.delivery && (G.day >= 2 || staffCount() >= 1));
   }
-  function delivNextT() { return rnd(26, 38) * (G.storeLevel >= 2 ? 0.8 : 1); }
+  function delivNextT() { return rnd(26, 38) * (isBranch2() ? 0.8 : 1); }
 
   function makeDeliveryOrder(opts) {
     opts = opts || {};
@@ -2102,14 +2268,14 @@
     if (G.up.menuDouble) pool.push('double');
     let menu = opts.menu || 'classic';
     if (!opts.menu && pool.length > 1) {
-      const premP = G.storeLevel >= 2 ? 0.72 : 0.5;
+      const premP = isBranch2() ? 0.72 : 0.5;
       if (Math.random() < premP) menu = pool[1 + Math.floor(Math.random() * (pool.length - 1))];
     }
     const fries = opts.fries !== undefined ? !!opts.fries : true;
-    const cola = opts.cola !== undefined ? !!opts.cola : !!(G.up.menuCola && Math.random() < (G.storeLevel >= 2 ? 0.7 : 0.55));
+    const cola = opts.cola !== undefined ? !!opts.cola : !!(G.up.menuCola && Math.random() < (isBranch2() ? 0.7 : 0.55));
     const orderTotal = priceAt(MENUS[menu].price) + (fries ? priceAt(FRIES.price) : 0) + (cola ? priceAt(COLA.price) : 0);
     const bonusPct = opts.bonusPct != null ? opts.bonusPct : pick(DELIV.bonusPct);
-    const tipPct = G.storeLevel >= 2 ? DELIV.storeTip : 0;
+    const tipPct = isBranch2() ? DELIV.storeTip : 0;
     const payout = Math.round(orderTotal * (1 + bonusPct + tipPct) / 100) * 100;
     const win = opts.window != null ? opts.window : (menu === 'double' ? 55 : DELIV.window);
     const d = {
@@ -2355,31 +2521,38 @@
     }
   }
 
-  /* 🏪 2호점 비주얼: 간판 교체 + 에메랄드/골드 네온 · 배너 · 조명 */
+  /* 🏪 v7: 매장 테마 — 1호점 = 따뜻한 원목 클래식 / 2호점 = 에메랄드·골드 드라이브스루 (간판·네온·배너·조명) */
   function applyStoreLevelVisual() {
-    const on = G.storeLevel >= 2;
+    const on = G.activeStore === 1;
     if (V.branch2Grp) V.branch2Grp.visible = on;
     if (V.signFaceMat && V.signTex2 && V.signTex1) {
       const want = on ? V.signTex2 : V.signTex1;
       if (V.signFaceMat.map !== want) { V.signFaceMat.map = want; V.signFaceMat.needsUpdate = true; }
     }
     if (scene) {
-      scene.background.setHex(on ? 0xf2e2bd : 0xf1e2c6);
-      if (scene.fog) scene.fog.color.setHex(on ? 0xf2e2bd : 0xf1e2c6);
+      scene.background.setHex(on ? 0x123b2a : 0xf1e2c6);
+      if (scene.fog) scene.fog.color.setHex(on ? 0x123b2a : 0xf1e2c6);
     }
+    if (V.themeLight) { V.themeLight.color.setHex(on ? 0x64e6b4 : 0xffc98c); V.themeLight.intensity = on ? 0.24 : 0.17; }
+    if (V.hemiLight) { V.hemiLight.color.setHex(on ? 0xd6ffe9 : 0xfff0d2); V.hemiLight.intensity = on ? 0.23 : 0.21; }
   }
   function unlockBranch2() {
     if (G.storeLevel >= 2) return false;
     G.storeLevel = 2;
+    if (!G.stores[1]) G.stores[1] = makeStore(); // 2호점은 Lv.0 새 매장으로 시작 (알바 0 · 기본 장비 · 기본 메뉴)
     applyStoreLevelVisual();
     save();
     return true;
   }
 
-  /* ---------- day cycle ---------- */
-  function resetDayState() {
-    G.dayClock = 0; G.combo = 0; G.spawnT = 1.3;
-    G.isClosing = false; G.closeGrace = 0;
+  /* ---------- v7: 매장 전환(1호점 ↔ 2호점) · 무인 매장 자동 매출 ---------- */
+  function saveActiveToStore() {
+    const s = activeStoreObj(); if (!s) return;
+    s.staff = G.staff; s.up = G.up; s.statsDay = G.statsDay;
+    s.live = snapForSave();
+  }
+  /* 지금 매장의 작업 공간(손님·트레이·보드·그릴·튀김기·배달·오늘 통계)을 비운다 — 하루 시작 / 새 매장 첫 입장 */
+  function resetWorkspaceState() {
     for (const o of G.queue) { const c = custObjs.get(o.id); if (c) removeObjFromScene(c.group); }
     custObjs.clear(); G.queue = [];
     G.tray = { burger: null, fries: 0, cola: 0, fryPerfect: false };
@@ -2389,13 +2562,68 @@
     G.fry = { baskets: [0, 1].map(() => ({ st: 'empty', p: 0, by: 'player', perf: false })) };
     G.cola = { pouring: false, p: 0, by: 'player', time: 1 };
     G.staffT = { assemble: 0, serve: 0 };
-    G.statsDay = { served: 0, missed: 0, rev: 0, tip: 0, deliver: 0, delivMissed: 0, delivPay: 0, ingCost: 0 };
+    setStatsDay(emptyStats());
     G.delivery = null; G.delivOpen = false; G.delivT = 6 + rnd(0, 3);
+    G.spawnT = 1.3; G.combo = 0;
     clearWarmer();
     clearTrayVisualsNow();
     rebuildBoardVisual();
     refreshBubbles();
     updateRecipeStrip(true);
+  }
+  /* 1호점 ↔ 2호점 이동: 지금 매장의 알바·장비·메뉴·진행 중 작업을 통째로 보관하고, 이동한 매장의 것을 그대로 복원 */
+  function switchStore(idx) {
+    idx = idx === 1 ? 1 : 0;
+    if (!G.started || !G.running) return false;
+    if (idx === G.activeStore) return false;
+    if (idx === 1 && !(G.storeLevel >= 2 && G.stores[1])) return false;
+    if (G.isClosing) { toast('🌙 마감 중에는 다른 매장으로 이동할 수 없어요'); sfx('bad'); return false; }
+    saveActiveToStore();
+    for (const role of STAFF_ORDER) { const c = V.staff[role]; if (c) { removeObjFromScene(c.group); delete V.staff[role]; } }
+    const tgt = G.stores[idx];
+    G.activeStore = idx;
+    G.staff = tgt.staff; G.up = tgt.up;
+    if (tgt.live) {
+      restoreSnapshot(tgt.live, G.phase, true);
+      tgt.live = null;
+    } else {
+      resetWorkspaceState();
+    }
+    G.stores[idx].statsDay = G.statsDay;
+    for (const role of STAFF_ORDER) if (G.staff[role].hired) { spawnStaffModel(role); if (V.staff[role]) V.staff[role].pop = 1; }
+    applyUnlocksVisual();
+    applyStoreLevelVisual();
+    ui.dKey = null; ui.dOpen = null; ui.heldN = -1; ui.stripKey = null; ui.alert = {}; ui.busy = {};
+    refreshBubbles(); updateRecipeStrip(true); updateHUD(); updateAnchors();
+    toast(idx === 1 ? '🏪 2호점(드라이브스루)으로 이동했어요!' : '🏠 1호점(본점)으로 이동했어요!');
+    sfx('click');
+    save();
+    return true;
+  }
+  /* 무인 매장 자동 매출: 지금 플레이 중인 매장의 반대쪽 매장이 알바를 1명 이상 두고 있으면 초당 매출이 들어온다 (2호점은 +25%) */
+  function passiveAccrue(dt) {
+    if (!(G.storeLevel >= 2 && G.stores[1])) return;
+    const bg = 1 - G.activeStore;
+    const s = G.stores[bg]; if (!s) return;
+    const rate = passiveRate(s, bg);
+    if (!(rate > 0)) return;
+    const add = rate * dt;
+    if (!s.statsDay) s.statsDay = emptyStats();
+    s.statsDay.passive = (s.statsDay.passive || 0) + add;
+    G.cash += add;
+    G.totalSales += add;
+  }
+
+  /* ---------- day cycle ---------- */
+  function resetDayState() {
+    G.dayClock = 0; G.combo = 0; G.spawnT = 1.3;
+    G.isClosing = false; G.closeGrace = 0;
+    /* 새 하루: 다른 매장의 어제 작업·통계도 비운다 (알바·장비·메뉴는 그대로) */
+    for (let i = 0; i < G.stores.length; i++) {
+      const s = G.stores[i]; if (!s || i === G.activeStore) continue;
+      s.statsDay = emptyStats(); s.live = null;
+    }
+    resetWorkspaceState();
   }
 
   function beginDay() {
@@ -2430,6 +2658,9 @@
     G.running = false;
     G.phase = 'settlement';
     G.isClosing = false; G.closeGrace = 0;
+    /* v7: 활성 매장 통계 확정 + 하루 끝이라 모든 매장의 작업 스냅샷 정리 (알바·장비·메뉴·통계는 유지) */
+    saveActiveToStore();
+    for (let i = 0; i < G.stores.length; i++) { const s = G.stores[i]; if (s) s.live = null; }
     for (const o of G.queue) { const c = custObjs.get(o.id); if (c) removeObjFromScene(c.group); }
     custObjs.clear(); G.queue = [];
     G.grill = { slots: [0, 1, 2, 3].map(() => ({ patty: null })) };
@@ -2446,19 +2677,36 @@
     refreshBubbles();
     updateRecipeStrip(true);
 
+    /* v7: 알바 일당은 두 매장 모두 합산 (2호점 알바 포함) */
+    const multi = !!(G.storeLevel >= 2 && G.stores[1]);
     const wageList = []; let wage = 0;
-    for (const role of STAFF_ORDER) {
-      const st = G.staff[role];
-      if (st.hired) { const w = wageOf(role, st.lv); wageList.push({ role: role, name: STAFF[role].name, lv: st.lv, wage: w }); wage += w; }
+    for (let si = 0; si < G.stores.length; si++) {
+      const s = G.stores[si]; if (!s) continue;
+      for (const role of STAFF_ORDER) {
+        const st = s.staff[role];
+        if (st.hired) { const w = wageOf(role, st.lv); wageList.push({ role: role, name: STAFF[role].name, lv: st.lv, wage: w, store: si }); wage += w; }
+      }
     }
-    const rev = G.statsDay.rev, tip = G.statsDay.tip, delivPay = G.statsDay.delivPay || 0, ingCost = G.statsDay.ingCost || 0;
+    /* v7: 정산 합계는 두 매장 오늘 실적 + 무인 매장 자동 매출 합산 */
+    let rev = 0, tip = 0, delivPay = 0, ingCost = 0, passive = 0, served = 0, missed = 0, deliver = 0, delivMissed = 0;
+    const byStore = [];
+    for (let si = 0; si < G.stores.length; si++) {
+      const s = G.stores[si]; if (!s) continue;
+      const d = readStatsDay(si === G.activeStore ? G.statsDay : s.statsDay);
+      const bs = { store: si, rev: d.rev, tip: d.tip, delivPay: d.delivPay, ingCost: d.ingCost, passive: d.passive, served: d.served, missed: d.missed, deliver: d.deliver };
+      bs.total = bs.rev + bs.delivPay + bs.passive;
+      byStore.push(bs);
+      rev += bs.rev; tip += bs.tip; delivPay += bs.delivPay; ingCost += bs.ingCost; passive += bs.passive;
+      served += bs.served; missed += bs.missed; deliver += bs.deliver; delivMissed += d.delivMissed;
+    }
     const before = G.cash;
     const short = wage > 0 && before < wage;
     G.cash = short ? Math.min(0, before) : (before - wage); // v5: 재료비로 마이너스 잔고 허용 (마감 후에도 회복 가능)
-    if (rev + delivPay > G.bestDayRev) G.bestDayRev = rev + delivPay;
-    G.settle = { day: G.day, served: G.statsDay.served, missed: G.statsDay.missed, deliver: G.statsDay.deliver || 0, delivMissed: G.statsDay.delivMissed || 0,
-      rev: rev, tip: tip, delivPay: delivPay, ingCost: ingCost, wage: wage, wageList: wageList,
-      net: rev + tip + delivPay - ingCost - wage, cash: Math.round(G.cash), short: short, rating: G.rating };
+    if (rev + delivPay + passive > G.bestDayRev) G.bestDayRev = rev + delivPay + passive;
+    G.settle = { day: G.day, served: served, missed: missed, deliver: deliver, delivMissed: delivMissed,
+      rev: rev, tip: tip, delivPay: delivPay, ingCost: ingCost, passive: passive, wage: wage, wageList: wageList,
+      net: rev + tip + delivPay + passive - ingCost - wage, cash: Math.round(G.cash), short: short, rating: G.rating,
+      byStore: multi ? byStore : null };
     G.settleOpen = false;
     save(); // v6: 정산서 진입 즉시 phase='settlement' + 정산 데이터를 저장 (새로고침해도 DAY 1 로 돌아가지 않음)
     sfx('dayend');
@@ -2476,7 +2724,18 @@
     if (EL.stDelivPay) EL.stDelivPay.textContent = s.delivPay ? '+' + fmtW(s.delivPay) : '₩0';
     if (EL.stIng) EL.stIng.textContent = s.ingCost ? '-' + fmtW(s.ingCost) : '₩0';
     EL.stWage.textContent = s.wage ? '-' + fmtW(s.wage) : '₩0';
-    EL.stWageList.innerHTML = s.wageList.length ? s.wageList.map(w => w.name + ' Lv.' + w.lv + ' · ' + fmtW(w.wage)).join(' &nbsp;·&nbsp; ') : '알바 없음 — 혼자 다 뛰었어요! 💪';
+    /* v7: 알바 일당 목록 — 2호점이 있으면 어느 매장 알바인지 표시 */
+    const multi = !!(s.byStore && s.byStore.length > 1);
+    EL.stWageList.innerHTML = s.wageList.length ? s.wageList.map(w => (multi ? ((w.store === 1 ? '🏪 ' : '🏠 ') + STORE_NAME[w.store === 1 ? 1 : 0] + ' ' + w.name.replace(' 알바', '') + ' Lv.' + w.lv + ' ' + fmtW(w.wage)) : (w.name + ' Lv.' + w.lv + ' · ' + fmtW(w.wage)))).join(' &nbsp;·&nbsp; ') : '알바 없음 — 혼자 다 뛰었어요! 💪';
+    /* v7: 무인 매장 자동 매출 + 2호점 오픈 시 매장별 매출 2줄 내역 */
+    const pv = +s.passive || 0;
+    if (EL.stPassiveRow) { EL.stPassiveRow.classList.toggle('hidden', !(pv > 0)); if (pv > 0 && EL.stPassive) EL.stPassive.textContent = '+' + fmtW(pv); }
+    if (EL.stBranch) EL.stBranch.classList.toggle('hidden', !multi);
+    if (multi) {
+      const b1 = s.byStore[0] || { total: 0 }, b2 = s.byStore[1] || { total: 0 };
+      if (EL.stRev1) EL.stRev1.textContent = fmtW(b1.total);
+      if (EL.stRev2) EL.stRev2.textContent = fmtW(b2.total);
+    }
     EL.stNet.textContent = fmtSigned(s.net);
     EL.stNet.style.color = s.net < 0 ? '#a8341f' : '#1f7a33';
     EL.stCash.textContent = fmtW(G.cash);
@@ -2489,7 +2748,7 @@
     const o = cookTarget();
     const deliv = isDelivOrder(o);
     /* 조립 탭에서는 항상, 배달 조리 중에는 다른 탭에서도 레시피를 보여줘요 */
-    const show = !!(o && G.started && (camFocus === 'assemble' || deliv));
+    const show = !!(o && G.started && camFocus !== 'overview' && (camFocus === 'assemble' || deliv));
     if (!show) {
       if (force || ui.stripKey !== 'none') { ui.stripKey = 'none'; EL.recipeStrip.classList.add('hidden'); }
       return;
@@ -2617,7 +2876,21 @@
     // v5: 별점 · 2호점 배지(왼쪽 보조 줄) · 상점 알림 점
     const rs = G.rating.toFixed(1);
     if (ui.rating !== rs) { ui.rating = rs; EL.ratingTxt.textContent = rs; EL.pillRating.classList.toggle('top', G.rating >= 4.9); }
-    if (ui.branch !== G.storeLevel) { ui.branch = G.storeLevel; EL.pillBranch.classList.toggle('hidden', G.storeLevel < 2); }
+    /* v7: 매장 전환 토글 [1호점] [2호점] — 2호점 오픈 후에만 표시, 지금 매장이 강조되고 무인 매장은 알바가 있으면 '₩' 표시 */
+    const swOn = !!(G.storeLevel >= 2 && G.stores[1]);
+    if (ui.swOn !== swOn) { ui.swOn = swOn; EL.storeSwitch.classList.toggle('hidden', !swOn); }
+    if (swOn) {
+      if (ui.activeStoreBtn !== G.activeStore) {
+        ui.activeStoreBtn = G.activeStore;
+        EL.btnStore1.classList.toggle('on', G.activeStore === 0); EL.btnStore2.classList.toggle('on', G.activeStore === 1);
+        EL.btnStore1.setAttribute('aria-pressed', G.activeStore === 0 ? 'true' : 'false');
+        EL.btnStore2.setAttribute('aria-pressed', G.activeStore === 1 ? 'true' : 'false');
+      }
+      const earn0 = G.activeStore !== 0 && passiveRate(G.stores[0], 0) > 0;
+      const earn1 = G.stores[1] && G.activeStore !== 1 && passiveRate(G.stores[1], 1) > 0;
+      if (ui.earn0 !== earn0) { ui.earn0 = earn0; EL.btnStore1.classList.toggle('earn', earn0); EL.btnStore1.title = earn0 ? '무인 매장 — 자동 매출 올리는 중' : ''; }
+      if (ui.earn1 !== earn1) { ui.earn1 = earn1; EL.btnStore2.classList.toggle('earn', earn1); EL.btnStore2.title = earn1 ? '무인 매장 — 자동 매출 올리는 중' : ''; }
+    }
     const subHide = !G.started || G.isClosing;
     if (ui.subHide !== subHide) { ui.subHide = subHide; EL.leftSub.classList.toggle('hidden', subHide); }
     const shopNudge = !!(G.started && (MISSIONS.some(missionReady) || (canShopBuy() && G.storeLevel < 2 && G.missionsClaimed.length >= BRANCH2_MIN_MISSIONS && G.cash >= BRANCH2_FEE)));
@@ -2928,7 +3201,7 @@
       '<span class="mStat">🛵 배달 <b>' + G.deliveryCount + '건</b></span>' +
       '<span class="mStat">미션 보상 <b>' + doneN + '/' + MISSIONS.length + '</b></span>' +
       (claimable ? '<span class="mNudge">🎁 받을 보상 ' + claimable + '개!</span>' : '') +
-      (G.storeLevel >= 2 ? '<span class="mNudge">🏪 2호점 영업 중</span>' : '') +
+      (G.storeLevel >= 2 ? '<span class="mNudge">🏪 2호점 OPEN · 상단 [1호점]/[2호점] 전환</span>' : '') +
       '</div>';
     if (!canBuy) html += '<div class="lockNote soft">🔒 2호점 확장은 <b>하루 마감 정산 후</b>에 열 수 있어요 · 🎁 미션 보상은 지금 받아도 돼요!</div>';
     html += '<div class="mGrid">';
@@ -2957,7 +3230,7 @@
     html += '<div class="brCard' + (lv2 ? ' open' : '') + '">' +
       '<div class="brIco">' + (lv2 ? '🏪' : '🚗') + '</div>' +
       '<div class="brInfo"><div class="brName">' + (lv2 ? '2호점 · 드라이브스루 <span>영업 중!</span>' : '2호점 · 드라이브스루 확장 <span>확장비 ' + fmtW(BRANCH2_FEE) + '</span>') + '</div>' +
-      '<div class="brDesc">' + (lv2 ? '메뉴 가격 +25% · 손님 더 자주·고가 주문 · 배달 팁 +20% 적용 중' : '메뉴 가격 +25% · 손님 방문·고가 주문 증가 · 배달 팁 +20%') + '</div>' +
+      '<div class="brDesc">' + (lv2 ? 'Lv.0 새 매장부터 따로 키우기 · 메뉴 +25% · 손님·배달 팁 +20% · 무인 매장 자동 매출' : '메뉴 가격 +25% · 손님 방문·고가 주문 증가 · 배달 팁 +20% · 2호점은 Lv.0부터 따로 키우기') + '</div>' +
       (lv2 ? '' : '<div class="brReq"><span class="' + (msOk ? 'ok' : '') + '">미션 보상 ' + doneN + '/' + BRANCH2_MIN_MISSIONS + '</span><span class="' + (cashOk ? 'ok' : '') + '">확장비 ' + (cashOk ? '준비 OK' : fmtW(Math.max(0, G.cash)) + ' / ' + fmtW(BRANCH2_FEE)) + '</span></div>') +
       '</div>' +
       '<div class="brAct">' + brAct + '</div>' +
@@ -2967,6 +3240,11 @@
   }
   function renderShop() {
     EL.shopCash.textContent = fmtW(G.cash);
+    /* v7: 어느 매장을 관리 중인지 헤더 배지로 표시 */
+    if (EL.shopStore) {
+      EL.shopStore.textContent = (G.activeStore === 1 ? '🏪 2호점 관리 중' : '🏠 1호점 관리 중');
+      EL.shopStore.classList.toggle('s2', G.activeStore === 1);
+    }
     EL.shopTabStaff.classList.toggle('on', shopTab === 'staff');
     EL.shopTabGear.classList.toggle('on', shopTab === 'gear');
     EL.shopTabMission.classList.toggle('on', shopTab === 'mission');
@@ -3073,8 +3351,8 @@
       if (G.missionsClaimed.length < BRANCH2_MIN_MISSIONS) { sfx('bad'); toast('🎯 미션 보상을 ' + BRANCH2_MIN_MISSIONS + '개 먼저 완료하세요!'); return; }
       if (G.cash < BRANCH2_FEE) { sfx('bad'); toast('확장비가 ' + fmtW(BRANCH2_FEE - Math.max(0, G.cash)) + ' 부족해요!'); return; }
       G.cash -= BRANCH2_FEE;
-      G.storeLevel = 2;
-      ok = true; label = '🏪 2호점 · 드라이브스루 오픈! 메뉴 가격 +25%';
+      unlockBranch2(); // v7: storeLevel=2 + 2호점(Lv.0) 생성
+      ok = true; label = '🏪 2호점 · 드라이브스루 오픈! 이제 상단 [1호점]/[2호점]으로 오가요';
     }
     if (!ok) return;
     if (kind === 'staffHire') spawnStaffModel(role);
@@ -3115,7 +3393,7 @@
       staff: hired.length ? hired.join(', ') : '없음',
       served: G.statsDay ? G.statsDay.served : 0,
       rating: '★' + G.rating.toFixed(1),
-      store: G.storeLevel >= 2 ? '2호점' : '1호점',
+      store: (G.activeStore === 1 ? '2호점' : '1호점') + (G.storeLevel >= 2 ? ' / 2호점 OPEN' : ''),
       delivery: G.delivery ? ('배달 ' + MENUS[G.delivery.menu].name + ' ' + Math.max(0, Math.ceil(G.delivery.timeLeft)) + 's') : '없음',
       ingCost: G.statsDay ? fmtW(G.statsDay.ingCost || 0) : '₩0',
       viewport: innerWidth + '×' + innerHeight + (document.body.classList.contains('portrait') ? ' (세로)' : ''),
@@ -3315,25 +3593,7 @@
      PAUSE / ROTATE / RESIZE
      ============================================================ */
   /* v5: ⛶ 전체화면 토글 — iPhone Safari처럼 API가 없는 곳에서는 홈 화면 추가 안내 */
-  function isFullscreen() {
-    return !!(document.fullscreenElement || document.webkitFullscreenElement);
-  }
-  function toggleFullscreen() {
-    const el = document.documentElement;
-    const req = el.requestFullscreen || el.webkitRequestFullscreen;
-    const exit = document.exitFullscreen || document.webkitExitFullscreen;
-    const iosHint = '📱 아이폰 Safari는 공유 → 홈 화면에 추가로 전체화면!';
-    if (!req) { toast(iosHint); return; }
-    try {
-      if (isFullscreen()) {
-        const p = exit ? exit.call(document) : null;
-        if (p && p.catch) p.catch(() => { toast(iosHint); });
-      } else {
-        const p = req.call(el);
-        if (p && p.catch) p.catch(() => { toast(iosHint); });
-      }
-    } catch (e) { toast(iosHint); }
-  }
+  /* v7: ⛶ 버튼은 브라우저 전체화면이 아니라 '매장 전체 보기' 카메라 토글(toggleOverview)로 바뀌었습니다 */
   function isPaused() {
     return !G.started || G.paused || G.shopOpen || G.settleOpen || G.memoOpen || document.body.classList.contains('portrait');
   }
@@ -3458,11 +3718,11 @@
       sfx('click');
     });
     EL.pauseOverlay.addEventListener('pointerdown', ev => { ev.preventDefault(); setPaused(false); sfx('click'); });
-    /* v5: 🌙 수동 마감 버튼 제거 → ⛶ 전체화면 버튼 */
-    EL.btnFull.addEventListener('pointerdown', ev => { ev.preventDefault(); toggleFullscreen(); });
-    const onFsChange = () => { if (EL.btnFull) EL.btnFull.textContent = isFullscreen() ? '🗗' : '⛶'; };
-    document.addEventListener('fullscreenchange', onFsChange);
-    document.addEventListener('webkitfullscreenchange', onFsChange);
+    /* v7: ⛶ 버튼 = 매장 전체 보기(overview) 카메라 토글 (브라우저 전체화면 아님) */
+    EL.btnFull.addEventListener('pointerdown', ev => { ev.preventDefault(); toggleOverview(); });
+    /* v7: 상단 왼쪽 [1호점] [2호점] 매장 전환 */
+    EL.btnStore1.addEventListener('pointerdown', ev => { ev.preventDefault(); switchStore(0); });
+    EL.btnStore2.addEventListener('pointerdown', ev => { ev.preventDefault(); switchStore(1); });
     EL.settleNext.addEventListener('pointerdown', ev => {
       ev.preventDefault();
       EL.settleModal.classList.add('hidden');
@@ -3499,6 +3759,7 @@
     initAudio();
     EL.titleScreen.classList.add('hidden');
     G.started = true;
+    lastStation = 'grill'; G.lastStation = 'grill';
     setFocus('grill', true);
     applyMute();
     for (const role of STAFF_ORDER) if (G.staff[role].hired) spawnStaffModel(role);
@@ -3515,12 +3776,14 @@
       G.dayClock += dt;
       if (G.dayClock >= CFG.dayLen) { G.dayClock = CFG.dayLen; enterClosing(); }
     }
+    /* v7: 무인 매장(반대편 매장) 알바 자동 매출 — 초당 적립 */
+    if (!G.isClosing) passiveAccrue(dt);
     if (!G.isClosing && G.dayClock < CFG.dayLen - 6) {
       G.spawnT -= dt;
       if (G.spawnT <= 0 && G.queue.length < CFG.maxQueue) {
         spawnCustomer();
-        /* v5: 2호점은 손님 방문이 더 빠름 */
-        G.spawnT = Math.max(3.4, (8.8 - (G.day - 1) * 0.55) * (G.storeLevel >= 2 ? 0.78 : 1)) + rnd(-1.1, 1.3);
+        /* v5/v7: 2호점은 손님 방문이 더 빠름 (×0.80) */
+        G.spawnT = Math.max(3.4, (8.8 - (G.day - 1) * 0.55) * (isBranch2() ? 0.80 : 1)) + rnd(-1.1, 1.3);
       }
     }
     /* v5: 🛵 배달 주문 타이머 · 등장 */
@@ -3651,6 +3914,15 @@
         heldFries: G.warmer.filter(w => !!w).length,
         prices: { classic: priceAt(MENUS.classic.price), bacon: priceAt(MENUS.bacon.price), double: priceAt(MENUS.double.price), fries: priceAt(FRIES.price), cola: priceAt(COLA.price) },
         ingCost: ING_COST,
+        /* v7: 매장 분리 운영 */
+        activeStore: G.activeStore, overview: camFocus === 'overview', lastStation: G.lastStation,
+        storeSwitchShown: !!(EL.storeSwitch && !EL.storeSwitch.classList.contains('hidden')),
+        stores: G.stores.map((s, i) => s ? {
+          staff: JSON.parse(JSON.stringify(s.staff)), up: Object.assign({}, s.up),
+          statsDay: Object.assign({}, i === G.activeStore ? G.statsDay : s.statsDay),
+          hasLive: !!s.live, liveQueue: s.live ? (s.live.queue ? s.live.queue.length : 0) : 0,
+          staffCount: storeStaffCount(s), passiveDaily: Math.round(passiveDaily(s, i)), passiveRate: +passiveRate(s, i).toFixed(2),
+        } : null),
       };
     },
     josa: josa, hasBatchim: hasBatchim,
@@ -3668,7 +3940,7 @@
     dbg: function () {
       let maxScale = 0, big = null, nChild = scene.children.length;
       for (const o of scene.children) { const sc = Math.max(Math.abs(o.scale.x), Math.abs(o.scale.y), Math.abs(o.scale.z)); if (sc > maxScale) { maxScale = sc; big = o.type + (o.geometry ? ':' + o.geometry.type : ''); } }
-      return { cam: camera.position.toArray().map(v => +v.toFixed(3)), look: camCur.l.toArray().map(v => +v.toFixed(3)), focus: camFocus, bg: scene.background && scene.background.getHexString(), children: nChild, maxScale: +maxScale.toFixed(2), big: big, flyers: V.flyers.length, smokes: V.smokes.length, exposure: renderer.toneMappingExposure };
+      return { cam: camera.position.toArray().map(v => +v.toFixed(3)), look: camCur.l.toArray().map(v => +v.toFixed(3)), focus: camFocus, fov: +camera.fov.toFixed(2), bg: scene.background && scene.background.getHexString(), children: nChild, maxScale: +maxScale.toFixed(2), big: big, flyers: V.flyers.length, smokes: V.smokes.length, exposure: renderer.toneMappingExposure };
     },
     kickGL: function () { try { const gl = renderer.getContext(); if (gl.isContextLost()) { renderer.forceContextRestore(); return 'restoring'; } return 'ok'; } catch (e) { return String(e); } },
     pattyDebug: function (i) {
@@ -3683,6 +3955,24 @@
     },
     setTimeScale: function (m) { window.__bbTimeScale = m; },
     setFocus: function (f) { setFocus(f, true); },
+    /* v7: 전체 보기 카메라가 매장 전체(그릴·조립·튀김·보관대·콜라·트레이·카운터 양끝·손님·알바)를 한 화면에 담는지 화면 좌표로 검사 */
+    overviewCoverage: function () {
+      const pts = {
+        grillL: [-1.49, 0.99, K.grillZ], grillR: [-0.815, 0.99, K.grillZ], plate: [K.plateX, 0.95, K.plateZ], board: [K.boardX, 0.95, K.boardZ],
+        fry1: [0.92, 1.06, K.fryZ], fry2: [1.26, 1.06, K.fryZ], warmer: [1.80, 0.99, K.warmerZ], cola: [K.colaX, 1.0, K.colaZ],
+        tray: [K.trayX, 1.0, K.trayZ], counterL: [-2.65, 0.9, 0.24], counterR: [2.65, 0.9, 0.24],
+        cust0: [K.custPos[0][0], 1.6, K.custPos[0][1]], cust2: [K.custPos[2][0], 1.6, K.custPos[2][1]],
+        staffGrill: [K.staffPos.grill[0], 1.5, K.staffPos.grill[1]], staffAssemble: [K.staffPos.assemble[0], 1.5, K.staffPos.assemble[1]],
+        staffFry: [K.staffPos.fry[0], 1.5, K.staffPos.fry[1]], staffCounter: [K.staffPos.counter[0], 1.5, K.staffPos.counter[1]],
+      };
+      const out = {};
+      for (const k in pts) {
+        _v3.set(pts[k][0], pts[k][1], pts[k][2]).project(camera);
+        const x = (_v3.x * 0.5 + 0.5) * window.innerWidth, y = (-_v3.y * 0.5 + 0.5) * window.innerHeight;
+        out[k] = { x: Math.round(x), y: Math.round(y), in: (x >= 0 && x <= window.innerWidth && y >= 0 && y <= window.innerHeight) };
+      }
+      return out;
+    },
     tapWarmer: function (i) { tapWarmer(i); },
     placeFriesDebug: function (perfect) { return placeCookedFries(!!perfect); },
     hireAll: function () { for (const r of STAFF_ORDER) { G.staff[r].hired = true; spawnStaffModel(r); if (V.staff[r]) V.staff[r].pop = 1; } applyUnlocksVisual(); renderShop(); },
@@ -3696,13 +3986,18 @@
     openShop: function (tab, fromSettle) { if (tab) shopTab = tab; openShop(!!fromSettle); return shopTab; },
     setShopTab: function (tab) { shopTab = tab; renderShop(); return shopTab; },
     priceAt: priceAt,
-    toggleFullscreen: toggleFullscreen,
+    toggleOverview: toggleOverview,
+    toggleFullscreen: toggleOverview,
+    switchStore: function (idx) { const r = switchStore(idx); updateHUD(); return r; },
+    passiveRateAt: function (idx) { const s = G.stores[idx]; return s ? +passiveRate(s, idx).toFixed(3) : 0; },
     storeVisual: function () {
       return {
-        storeLevel: G.storeLevel,
+        storeLevel: G.storeLevel, activeStore: G.activeStore,
         signUpgraded: !!(V.signFaceMat && V.signTex2 && V.signFaceMat.map === V.signTex2),
         branch2Visible: !!(V.branch2Grp && V.branch2Grp.visible),
         bg: scene && scene.background ? scene.background.getHexString() : null,
+        staffModels: Object.keys(V.staff).filter(r => !!V.staff[r]),
+        teamLight: V.themeLight ? '#' + V.themeLight.color.getHexString() : null,
       };
     },
   };
