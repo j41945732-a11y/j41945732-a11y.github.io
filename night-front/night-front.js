@@ -37,8 +37,20 @@
   function vibrate(ms) { try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) { } }
 
   /* ---------------- constants ---------------- */
-  var TODAY = { y: 2026, m: 12, d: 27 };
+  /* ---------------- KST date ---------------- */
+  function kstDate(ts) {
+    var d = new Date((ts == null ? Date.now() : ts) + 9 * 3600 * 1000);
+    return { y: d.getUTCFullYear(), m: d.getUTCMonth() + 1, d: d.getUTCDate() };
+  }
+  var TODAY = kstDate();
+  function todayStr() { return TODAY.y + '.' + pad2(TODAY.m) + '.' + pad2(TODAY.d); }
+  function refreshToday() {
+    TODAY = kstDate();
+    var s = todayStr();
+    ['idTodayRef', 'ruleToday1', 'ruleToday3'].forEach(function (id) { var el = $(id); if (el) el.textContent = s; });
+  }
   var SEAL_CITY = '가상특별시장';
+  var HINT_FREE_PER_DAY = 2, HINT_COST = 3000;
   var ROOM_RATE = 45000, DAEL_RATE = 30000, TIP_RATE = 10000, BOILER_COST = 5000;
   var START_CASH = 20000, START_REP = 4.3, MAX_WARN = 3;
   var NIGHT_LEN = 150;      // real seconds: 18:00 → 02:00
@@ -75,6 +87,7 @@
     restime: ['어? 8시에 예약했는데… 지금 11시네요. 대실 되나요?', '예약이 8시였는데 늦었네요. 대실로 될까요?']
   };
   var REJECT_LINE = ['아… 알겠습니다.', '네? 왜 안 되는데요…', '그럼 다른 데 알아볼게요…'];
+  var FULL_LINE = ['아, 만실이군요… 감사합니다.', '네, 알겠습니다. 다음에 올게요.'];
   var ACCEPT_LINE = ['감사합니다!', '잘 쉬다 갈게요!', '좋은 밤 되세요~'];
   var ROOM_STATE_LABEL = {
     occupied: ['👤', '입실중'], dirty: ['🧹', '청소필요'], clean: ['🔑', '빈방'], noise: ['📢', '소음경고'], boiler: ['🔧', '보일러고장']
@@ -96,6 +109,9 @@
   /* ---------------- storage ---------------- */
   var LS_SAVE = 'night_front_save_v1';
   var LS_MEMO = 'night_front_memos_v1';
+  var LS_MUTE = 'night_front_muted_v1';
+  function readMutePref() { try { var v = localStorage.getItem(LS_MUTE); return v === '1' || v === 'true'; } catch (e) { return false; } }
+  function writeMutePref(v) { try { localStorage.setItem(LS_MUTE, v ? '1' : '0'); } catch (e) { } }
   var MEMOS = [];
   var memoCat = '불편';
   var MEMO_CATS = ['불편', '버그', '개선', '기타'];
@@ -109,7 +125,7 @@
   var cache = { counterBg: null, roomBg: null };
 
   function freshToday() {
-    return { lodging: 0, dael: 0, tips: 0, repair: 0, refund: 0, supplies: 0, staff: 0, upgrade: 0, cashRev: 0, cardRev: 0, checkins: 0, daelCount: 0, cleaned: 0, correct: 0, wrong: 0, missed: 0 };
+    return { lodging: 0, dael: 0, tips: 0, repair: 0, refund: 0, supplies: 0, staff: 0, upgrade: 0, hint: 0, hintPaid: 0, hints: 0, repLog: [], cashRev: 0, cardRev: 0, checkins: 0, daelCount: 0, cleaned: 0, correct: 0, wrong: 0, missed: 0 };
   }
   function freshStats() { return { checkins: 0, cleaned: 0, correct: 0, wrong: 0, missed: 0, cctv: 0, days: 0 }; }
   function freshState(day) {
@@ -174,6 +190,7 @@
     st.upgrades = Object.assign({ scanner: false, cctv: false, expand: 0, boilerCheck: false }, d.upgrades || {});
     st.lostItems = Array.isArray(d.lostItems) ? d.lostItems : [];
     st.today = Object.assign(freshToday(), d.today || {});
+    if (!Array.isArray(st.today.repLog)) st.today.repLog = [];
     st.plan = Array.isArray(d.plan) ? d.plan : [];
     st.planIdx = Number(d.planIdx) || 0;
     st.nextAt = Number(d.nextAt) || 2.2;
@@ -188,7 +205,7 @@
     st.missedTonight = Number(d.missedTonight) || 0;
     st.firstComplaintDone = !!d.firstComplaintDone;
     st.stats = Object.assign(freshStats(), d.stats || {});
-    st.muted = !!d.muted;
+    st.muted = (function () { try { var mp = localStorage.getItem(LS_MUTE); return mp === null ? !!d.muted : (mp === '1' || mp === 'true'); } catch (e) { return !!d.muted; } })();
     if (st.phase === 'checkout') { st.phase = 'morning'; st.phaseLeft = MORNING_LEN; st.clockMin = 600; }
     if (st.phase === 'title' || st.phase === 'over') st.phase = 'morning';
     if (!st.rooms.length) { st.rooms = []; for (var i = 0; i < BASE_ROOMS; i++) st.rooms.push(makeRoom(ALL_ROOMS[i], 'dirty')); }
@@ -296,14 +313,18 @@
   }
   function sealSVG(c) {
     var col = '#c22a1e', uid = 'sa' + (++uidSeq);
-    var star = starPts(30, 34, 10.5, c.sealStar === 4 ? 4.4 : 4.2, c.sealStar || 5);
-    var ring = c.sealRing === 'broken'
-      ? '<circle cx="30" cy="30" r="26" fill="none" stroke="' + col + '" stroke-width="2.6" stroke-dasharray="28 10 16 12 20 9" transform="rotate(-24 30 30)"/>' +
-        '<circle cx="30" cy="30" r="21" fill="none" stroke="' + col + '" stroke-width="1.2" stroke-dasharray="15 11 22 8" transform="rotate(18 30 30)"/>'
-      : '<circle cx="30" cy="30" r="26" fill="none" stroke="' + col + '" stroke-width="2.4"/><circle cx="30" cy="30" r="21.4" fill="none" stroke="' + col + '" stroke-width="1.1"/>';
-    return '<svg viewBox="0 0 60 60"><defs><path id="' + uid + '" d="M 13.5 30 A 16.5 16.5 0 1 1 46.5 30"/></defs>'
-      + ring
-      + '<polygon points="' + star + '" fill="' + col + '"/>'
+    var n = c.sealStar || 5;
+    var broken = c.sealRing === 'broken';
+    var ring = broken
+      ? '<circle class="sealRing" cx="30" cy="30" r="26" fill="none" stroke="' + col + '" stroke-width="2.6" stroke-dasharray="28 10 16 12 20 9" transform="rotate(-24 30 30)"/>' +
+        '<circle class="sealRing" cx="30" cy="30" r="21" fill="none" stroke="' + col + '" stroke-width="1.2" stroke-dasharray="15 11 22 8" transform="rotate(18 30 30)"/>'
+      : '<circle class="sealRing" cx="30" cy="30" r="26" fill="none" stroke="' + col + '" stroke-width="2.4"/><circle class="sealRing" cx="30" cy="30" r="21.4" fill="none" stroke="' + col + '" stroke-width="1.1"/>';
+    var stars = '', gap = 8.2, x0 = 30 - (n - 1) * gap / 2;
+    for (var i = 0; i < n; i++) {
+      stars += '<polygon class="sealStar" points="' + starPts(x0 + i * gap, 36.6, 3.4, 1.4, 5) + '" fill="' + col + '"/>';
+    }
+    return '<svg viewBox="0 0 60 60" data-stars="' + n + '" data-ring="' + (broken ? 'broken' : 'solid') + '"><defs><path id="' + uid + '" d="M 13.5 27.5 A 16.5 16.5 0 1 1 46.5 27.5"/></defs>'
+      + ring + stars
       + '<text font-size="6.2" font-weight="900" fill="' + col + '" font-family="Apple SD Gothic Neo,Pretendard,sans-serif"><textPath href="#' + uid + '" startOffset="50%" text-anchor="middle">' + escapeHtml(c.sealCity || '') + '</textPath></text>'
       + '</svg>';
   }
@@ -480,10 +501,17 @@
   function displayState(r) { return (r.state === 'dirty' && r.boilerFault) ? 'boiler' : r.state; }
   function cleanRooms() { return S.rooms.filter(function (r) { return r.state === 'clean'; }); }
   function dirtyRooms() { return S.rooms.filter(function (r) { return r.state === 'dirty'; }); }
-  function addRep(d) {
+  function addRep(d, label) {
+    d = Math.round(d * 100) / 100;
+    var before = S.rep;
     S.rep = clamp(Math.round((S.rep + d) * 100) / 100, 0, 5);
+    var actual = Math.round((S.rep - before) * 100) / 100;
+    if (S.today && label && actual !== 0) {
+      if (!Array.isArray(S.today.repLog)) S.today.repLog = [];
+      S.today.repLog.push({ l: label, d: actual });
+    }
     updateHUD();
-    if (Math.abs(d) >= 0.04) floatAt((d > 0 ? '+' : '−') + Math.abs(d).toFixed(2) + ' ⭐', 86, 7.8, d > 0 ? 'good' : 'bad');
+    if (Math.abs(actual) >= 0.04) floatAt((actual > 0 ? '+' : '−') + Math.abs(actual).toFixed(2) + ' ⭐', 86, 7.8, actual > 0 ? 'good' : 'bad');
   }
   function addMoney(n, card, isTip) {
     S.cash += n;
@@ -502,11 +530,15 @@
     if (TODAY.m < c.birthM || (TODAY.m === c.birthM && TODAY.d < c.birthD)) a--;
     return a;
   }
+  function ampmText(m, phase) {
+    if (phase === 'morning' || phase === 'checkout') return (Math.floor(m / 60) >= 12) ? '오후' : '오전';
+    return '밤';
+  }
   function clockText() {
     var m = ((Math.floor(S.clockMin) % 1440) + 1440) % 1440;
-    var ap = (S.phase === 'morning' || S.phase === 'checkout') ? '오전' : '밤';
-    return pad2(Math.floor(m / 60)) + ':' + pad2(m % 60) + ' ' + ap;
+    return pad2(Math.floor(m / 60)) + ':' + pad2(m % 60) + ' ' + ampmText(m, S.phase);
   }
+  function hintRemaining() { return Math.max(0, HINT_FREE_PER_DAY - (S.today.hints || 0)); }
   function modalOpen(id) { return !$(id).classList.contains('hidden'); }
   function anyBlockingModal() { return modalOpen('idModal') || modalOpen('phoneModal') || modalOpen('pauseModal') || modalOpen('rulesModal') || modalOpen('memoWrap') || modalOpen('summaryModal') || modalOpen('overModal'); }
   function screenName() {
@@ -562,18 +594,48 @@
     $('hudDay').textContent = 'DAY ' + S.day;
     var m = ((Math.floor(S.clockMin) % 1440) + 1440) % 1440;
     $('hudClock').textContent = pad2(Math.floor(m / 60)) + ':' + pad2(m % 60);
-    $('hudAmpm').textContent = (S.phase === 'morning' || S.phase === 'checkout') ? '오전' : '밤';
+    $('hudAmpm').textContent = ampmText(m, S.phase);
     $('hudRaid').classList.toggle('hidden', !(S.phase === 'night' && S.raid));
     var cashEl = $('hudCash'); cashEl.textContent = fmtW(S.cash);
     cashEl.classList.toggle('sm', cashEl.textContent.length > 7);
-    $('hudRep').textContent = S.rep.toFixed(1);
+    $('hudRep').textContent = S.rep.toFixed(2);
     $('hudWarn').textContent = S.warnings + '/' + MAX_WARN;
     $('chipWarn').classList.toggle('hot', S.warnings >= 2);
     var mb = $('morningBar');
     mb.classList.toggle('hidden', !(S.phase === 'morning' && S.scene === 'counter'));
+    var nb = $('btnNightStart');
+    if (nb) { var canStart = (S.phase === 'morning' && S.scene === 'counter'); nb.disabled = !canStart; nb.setAttribute('aria-disabled', canStart ? 'false' : 'true'); }
     var noHud = (S.scene !== 'counter');
     $('hud').classList.toggle('hidden', noHud);
-    if (stage) stage.classList.toggle('nohud', noHud);
+    if (stage) {
+      stage.classList.toggle('nohud', noHud);
+      stage.classList.toggle('in-monitor', S.scene === 'monitor');
+    }
+    updateIdAlerts();
+  }
+  function updateIdAlerts() {
+    var box = $('idAlerts'); if (!box) return;
+    if (!S || !modalOpen('idModal')) {
+      if (!box.classList.contains('hidden')) box.classList.add('hidden');
+      if (box.innerHTML) box.innerHTML = '';
+      return;
+    }
+    var ringing = !!(S.phone && S.phone.source === 'phone');
+    var cc = !!S.cctv;
+    if (!ringing && !cc) {
+      if (!box.classList.contains('hidden')) box.classList.add('hidden');
+      if (box.innerHTML) box.innerHTML = '';
+      return;
+    }
+    var html = '';
+    if (ringing) html += '<button class="idAlertBtn phone" id="idAlertPhone" type="button">☎️ 전화가 울립니다 — 10초 안에 응대 <b>탭해서 받기 ›</b></button>';
+    if (cc) html += '<button class="idAlertBtn cctv" id="idAlertCctv" type="button">📺 CCTV 감지! ' + (S.cctv.kind === 'smoke' ? '2층 복도 흡연' : '2층 복도 소음') + ' <b>탭해서 모니터로 ›</b></button>';
+    box.innerHTML = html;
+    box.classList.remove('hidden');
+    var bp = $('idAlertPhone');
+    if (bp) bp.addEventListener('click', function () { closeId(); sfx('click'); answerPhone(); });
+    var bc = $('idAlertCctv');
+    if (bc) bc.addEventListener('click', function () { closeId(); sfx('click'); if (!openMonitor()) { /* already in monitor? */ } });
   }
   function showCurtain(txt, sub, ms, cb) {
     var el = $('curtain');
@@ -715,7 +777,7 @@
     showBubble(c.speech, '');
     if (c.type !== 'lost') {
       $('trayIdInner').innerHTML = idCardHTML(c);
-      if (c.trayShown) $('trayId').classList.remove('hidden'); else $('trayId').classList.add('hidden');
+      if (c.trayShown && !S.awaitingRoom && !c.decided) $('trayId').classList.remove('hidden'); else $('trayId').classList.add('hidden');
     } else $('trayId').classList.add('hidden');
   }
   function showBubble(text, cls) {
@@ -736,7 +798,8 @@
     if (S.cur && !S.cur.leaving) {
       var w = $('customerWrap'); w.classList.remove('hidden'); void w.offsetWidth; w.classList.add('show');
       showBubble(S.cur.decided ? '…' : S.cur.speech, S.cur.decided ? 'good' : '');
-      if (S.cur.idOnTray && S.cur.trayShown) $('trayId').classList.remove('hidden');
+      if (S.cur.idOnTray && S.cur.trayShown && !S.awaitingRoom && !S.cur.decided) $('trayId').classList.remove('hidden');
+      else $('trayId').classList.add('hidden');
     }
   }
   function spawnCustomer(type) {
@@ -802,25 +865,62 @@
   }
   function openId() {
     if (!S.cur || S.cur.type === 'lost' || S.cur.decided || S.awaitingRoom || S.cur.leaving) return false;
+    refreshToday();
     S.hint = false;
     renderIdModal();
     $('idModal').classList.remove('hidden');
+    updateIdAlerts();
     sfx('paper');
     return true;
   }
-  function closeId() { $('idModal').classList.add('hidden'); }
-  function toggleHint() { S.hint = !S.hint; renderIdModal(); sfx('click'); vibrate(8); }
+  function closeId() { $('idModal').classList.add('hidden'); updateIdAlerts(); }
+  function toggleHint() {
+    var c = S.cur; if (!c) return false;
+    if (!S.hint) {
+      if (!c.hintUsed) {
+        if ((S.today.hints || 0) < HINT_FREE_PER_DAY) {
+          S.today.hints = (S.today.hints || 0) + 1; c.hintUsed = true;
+          sfx('click'); vibrate(8);
+        } else if (S.cash >= HINT_COST) {
+          spend(HINT_COST, 'hint'); S.today.hints = (S.today.hints || 0) + 1; S.today.hintPaid = (S.today.hintPaid || 0) + 1; c.hintUsed = true;
+          toast('🔍 지적 힌트 사용 −₩3,000', 'amber'); sfx('cash');
+        } else {
+          toast('현금 부족 — 지적 힌트 1회 ₩3,000', 'bad'); sfx('deny'); return false;
+        }
+      } else { sfx('click'); vibrate(8); }
+      S.hint = true;
+    } else {
+      S.hint = false; sfx('click'); vibrate(8);
+    }
+    renderIdModal(); writeSave();
+    return true;
+  }
   function toggleDiscount() {
     var c = S.cur; if (!c || c.request !== 'regular' || c.decided) return;
     c.discount = !c.discount; renderIdModal(); sfx('click');
   }
+  function hintLabel() {
+    if (S.hint) return '🔍 지적 ON';
+    var fl = hintRemaining();
+    if (fl > 0) return '🔍 지적 (무료 ' + fl + '/' + HINT_FREE_PER_DAY + ')';
+    return '🔍 지적 · ₩' + fmtN(HINT_COST);
+  }
   function renderIdModal() {
     var c = S.cur; if (!c) return;
+    refreshToday();
     $('idCardBig').innerHTML = idCardHTML(c);
     $('idCustFace').innerHTML = personSVG(c.look, 'photo');
-    var hb = $('idHintBtn'); hb.classList.toggle('on', !!S.hint);
-    hb.textContent = S.hint ? '🔍 지적 ON' : '🔍 지적(불일치 찾기)';
-    $('idHintNote').textContent = S.hint ? '불일치 항목에 빨간 표시가 붙었어요' : (S.upgrades.scanner ? '스캐너가 만료·도장을 자동 판별합니다' : '생년월일 · 사진 · 유효기간 · 도장을 확인하세요');
+    var hb = $('idHintBtn');
+    hb.classList.toggle('on', !!S.hint);
+    hb.textContent = hintLabel();
+    var freeLeft = hintRemaining();
+    var canHint = S.hint || freeLeft > 0 || S.cash >= HINT_COST;
+    hb.disabled = !canHint;
+    var scannerNote = S.upgrades.scanner ? ' · 🔎 스캐너가 만료·도장 자동 판별' : '';
+    if (S.hint) $('idHintNote').textContent = '불일치 항목에 빨간 표시가 붙었어요';
+    else if (freeLeft > 0) $('idHintNote').textContent = '오늘 무료 지적 ' + freeLeft + '회 남음 · 초과 시 1회 ₩3,000' + scannerNote;
+    else if (S.cash >= HINT_COST) $('idHintNote').textContent = '오늘 무료 지적 소진 — 이번 지적은 ₩3,000 차감' + scannerNote;
+    else $('idHintNote').textContent = '오늘 무료 지적 소진 · 현금 부족 (1회 ₩3,000)' + scannerNote;
     /* marks */
     var checks = computeChecks(c), html = '', any = false;
     var flagKeys = {};
@@ -847,11 +947,16 @@
     } else if (c.type === 'drunk') {
       req.innerHTML = '<div class="reqNote" style="background:rgba(255,120,90,.14); border-color:rgba(255,140,110,.55); color:#ffd0c4">🍺 손님이 만취 상태예요 — 정중히 입실을 거부하세요.</div>';
     } else req.classList.add('hidden');
-    /* buttons */
+    /* buttons: 만실(빈방 0) → 체크인 허가 대신 무페널티 '만실 안내' */
+    var noRoom = cleanRooms().length === 0;
+    var full = $('idFull'); if (full) full.classList.toggle('hidden', !noRoom);
     var allow = $('idAllow');
     if (c.request === 'restime') allow.textContent = '대실 안내 ₩30,000';
     else if (c.request === 'regular' && c.discount) allow.textContent = '체크인 허가 (−10%)';
     else allow.textContent = '체크인 허가';
+    if (noRoom) allow.textContent = '빈방 없음 · 체크인 불가';
+    allow.disabled = noRoom;
+    updateIdAlerts();
   }
 
   /* ============================================================
@@ -859,29 +964,33 @@
      ============================================================ */
   function decide(kind) {
     var c = S.cur; if (!c || c.decided || S.awaitingRoom || c.leaving || c.type === 'lost') return false;
-    if (kind !== 'reject') kind = 'allow';
-    if (kind === 'allow' && !cleanRooms().length) {
-      toast('빈방이 없습니다! 먼저 청소하거나 입실을 거부하세요', 'bad'); sfx('deny'); return false;
+    if (kind !== 'reject' && kind !== 'full') kind = 'allow';
+    var noRoom = !cleanRooms().length;
+    if (kind === 'full' && !noRoom) { toast('빈방이 있어요 — 만실 안내는 빈방이 없을 때만 사용할 수 있습니다'); sfx('deny'); return false; }
+    if (kind === 'allow' && noRoom) {
+      toast('빈방이 없습니다 — 만실 안내로 돌려보내거나 청소 후 체크인하세요', 'bad'); sfx('deny'); return false;
     }
     var t = c.type, res;
-    if (kind === 'reject') {
-      if (t === 'restime') res = { correct: true, neutral: true, rep: 0, warn: 0, title: '안내 후 귀가', sub: '대실 안내를 거절했어요 (페널티 없음)' };
-      else if (t === 'normal' || t === 'regular') res = { correct: false, rep: -0.3, warn: 0, title: '정상 손님을 거절했어요', sub: '평판 −0.3' };
-      else res = { correct: true, rep: 0.06, warn: 0, title: '✓ 입실 거부 — ' + REASON[t], sub: '평판 +0.06' };
+    if (kind === 'full') {
+      res = { correct: false, neutral: true, rep: 0, warn: 0, repLabel: null, title: '🏚 만실 안내', sub: '빈방이 없어 정중히 돌려보냈어요 (페널티 없음)' };
+    } else if (kind === 'reject') {
+      if (t === 'restime') res = { correct: true, neutral: true, rep: 0, warn: 0, repLabel: null, title: '안내 후 귀가', sub: '대실 안내를 거절했어요 (페널티 없음)' };
+      else if (t === 'normal' || t === 'regular') res = { correct: false, rep: -0.3, warn: 0, repLabel: '오판', title: '정상 손님을 거절했어요', sub: '평판 −0.30' };
+      else res = { correct: true, rep: 0.06, warn: 0, repLabel: '정확 판정', title: '✓ 입실 거부 — ' + REASON[t], sub: '평판 +0.06' };
     } else {
-      if (t === 'normal') res = { correct: true, rep: 0.06, warn: 0, title: '✓ 정상 체크인', sub: '평판 +0.06' };
+      if (t === 'normal') res = { correct: true, rep: 0.06, warn: 0, repLabel: '정확 판정', title: '✓ 정상 체크인', sub: '평판 +0.06' };
       else if (t === 'regular') res = c.discount
-        ? { correct: true, rep: 0.12, warn: 0, title: '✓ 단골 10% 할인 체크인', sub: '평판 +0.12' }
-        : { correct: true, rep: -0.03, warn: 0, title: '체크인 — 단골 할인은 거절', sub: '평판 −0.03' };
-      else if (t === 'restime') res = { correct: true, rep: 0.05, warn: 0, title: '✓ 대실(3시간) 안내', sub: '평판 +0.05' };
+        ? { correct: true, rep: 0.12, warn: 0, repLabel: '단골', title: '✓ 단골 10% 할인 체크인', sub: '평판 +0.12' }
+        : { correct: true, rep: -0.03, warn: 0, repLabel: '단골', title: '체크인 — 단골 할인은 거절', sub: '평판 −0.03' };
+      else if (t === 'restime') res = { correct: true, rep: 0.05, warn: 0, repLabel: '정확 판정', title: '✓ 대실(3시간) 안내', sub: '평판 +0.05' };
       else if (t === 'minor') res = S.raid
-        ? { correct: false, rep: -0.5, warn: 2, title: '🚨 단속 적발! 미성년자 입실', sub: '경고 +2 · 평판 −0.5' }
-        : { correct: false, rep: -0.3, warn: 1, title: '미성년자 입실 — 경고 +1', sub: '평판 −0.3' };
-      else if (t === 'mismatch') res = { correct: false, rep: -0.3, warn: 1, title: '타인 신분증 도용 — 경고 +1', sub: '평판 −0.3' };
-      else if (t === 'expired') res = { correct: false, rep: -0.3, warn: 1, title: '만료 신분증 입실 — 경고 +1', sub: '평판 −0.3' };
-      else if (t === 'forged') res = { correct: false, rep: -0.3, warn: 1, title: '위조 도장 입실 — 경고 +1', sub: '평판 −0.3' };
-      else if (t === 'drunk') res = { correct: false, rep: -0.3, warn: 1, title: '만취 손님 입실 — 경고 +1', sub: '평판 −0.3' };
-      else res = { correct: true, rep: 0.05, warn: 0, title: '체크인', sub: '' };
+        ? { correct: false, rep: -0.5, warn: 2, repLabel: '오판', title: '🚨 단속 적발! 미성년자 입실', sub: '경고 +2 · 평판 −0.50' }
+        : { correct: false, rep: -0.3, warn: 1, repLabel: '오판', title: '미성년자 입실 — 경고 +1', sub: '평판 −0.30' };
+      else if (t === 'mismatch') res = { correct: false, rep: -0.3, warn: 1, repLabel: '오판', title: '타인 신분증 도용 — 경고 +1', sub: '평판 −0.30' };
+      else if (t === 'expired') res = { correct: false, rep: -0.3, warn: 1, repLabel: '오판', title: '만료 신분증 입실 — 경고 +1', sub: '평판 −0.30' };
+      else if (t === 'forged') res = { correct: false, rep: -0.3, warn: 1, repLabel: '오판', title: '위조 도장 입실 — 경고 +1', sub: '평판 −0.30' };
+      else if (t === 'drunk') res = { correct: false, rep: -0.3, warn: 1, repLabel: '오판', title: '만취 손님 입실 — 경고 +1', sub: '평판 −0.30' };
+      else res = { correct: true, rep: 0.05, warn: 0, repLabel: '정확 판정', title: '체크인', sub: '' };
     }
     c.decided = true; c.decision = kind; c.decisionCorrect = res.correct;
     if (res.correct) { S.today.correct++; S.stats.correct++; }
@@ -890,16 +999,17 @@
       if (res.warn > 0) S.lastWrongReason = res.title + ' (' + res.sub + ')';
     }
     closeId();
-    if (res.rep) addRep(res.rep);
+    if (res.rep) addRep(res.rep, res.repLabel);
     if (res.warn) { applyWarning(res.warn); shakeStage(); }
-    toast(res.title + ' · ' + res.sub, res.correct ? 'good' : 'bad');
-    if (kind === 'reject') {
-      sfx(res.correct ? 'ok' : 'deny'); if (!res.correct) vibrate(40);
-      showBubble(pick(REJECT_LINE), res.correct ? '' : 'warn');
+    toast(res.title + ' · ' + res.sub, res.correct ? 'good' : (res.neutral ? 'amber' : 'bad'));
+    if (kind === 'reject' || kind === 'full') {
+      sfx(res.correct || kind === 'full' ? 'ok' : 'deny'); if (!res.correct && kind === 'reject') vibrate(40);
+      showBubble(kind === 'full' ? pick(FULL_LINE) : pick(REJECT_LINE), kind === 'full' ? '' : (res.correct ? '' : 'warn'));
       c.leaving = true; c.leaveAt = 0.95;
     } else {
       sfx('stamp');
       S.awaitingRoom = true;
+      $('trayId').classList.add('hidden');
       showBubble(pick(ACCEPT_LINE), 'good');
       $('counterBanner').textContent = '🔑 빈방 열쇠를 고르세요'; $('counterBanner').classList.remove('hidden');
       renderKeyRack();
@@ -927,9 +1037,10 @@
     r.tasks = { bed: true, trash: true, towel: true, lost: true, boiler: true };
     r.hasLost = false; r.hasBoiler = false; r.boilerFault = false;
     if (S.stock.water > 0) S.stock.water--;
-    else { S.rep = clamp(S.rep - 0.05, 0, 5); toast('💧 생수 재고 없음 — 평판 −0.05', 'bad'); }
+    else { addRep(-0.05, '생수'); toast('💧 생수 재고 없음 — 평판 −0.05', 'bad'); }
     S.awaitingRoom = false;
     $('counterBanner').classList.add('hidden');
+    $('trayId').classList.add('hidden');
     var keyEl = $('key_' + no); var fx = 86, fy = 44;
     if (keyEl) { var sr = stage.getBoundingClientRect(), kr = keyEl.getBoundingClientRect(); fx = (((kr.left + kr.width / 2) - sr.left) / scale) / 390 * 100; fy = (((kr.top + kr.height / 2) - sr.top) / scale) / 844 * 100; }
     floatAt('+' + fmtW(price), fx, fy - 4, 'good');
@@ -943,7 +1054,7 @@
   function lostVisitorLeft() {
     var c = S.cur; if (!c || c.type !== 'lost' || c.decided) return;
     c.decided = true; c.decisionCorrect = false;
-    addRep(-0.1); toast('분실물 손님이 그냥 돌아갔어요 — 평판 −0.1', 'bad'); sfx('deny');
+    addRep(-0.1, '방치'); toast('분실물 손님이 그냥 돌아갔어요 — 평판 −0.10', 'bad'); sfx('deny');
     c.leaving = true; c.leaveAt = 0.8;
   }
 
@@ -977,7 +1088,6 @@
     var show = function (el, on) { el.classList.toggle('hidden', !on); };
     show($('hsBed'), !r.tasks.bed);
     show($('hsTrash1'), !r.tasks.trash);
-    show($('hsTrash2'), !r.tasks.trash);
     show($('hsTowel'), !r.tasks.towel);
     show($('hsLost'), r.state === 'dirty' && r.hasLost && !r.tasks.lost);
     show($('hsBoiler'), r.state === 'dirty' && r.hasBoiler && !r.tasks.boiler);
@@ -1024,6 +1134,7 @@
     else if (name === 'boiler') {
       if (!r.hasBoiler || r.tasks.boiler) return false; r.tasks.boiler = true; r.boilerFault = false;
       spend(BOILER_COST, 'repair'); floatAt('−' + fmtW(BOILER_COST), 80, 42, 'bad');
+      toast('-₩5,000 보일러 수리 완료', 'amber');
       sfx('clank'); sparkleAt(80, 42, 6);
     }
     else return false;
@@ -1042,7 +1153,7 @@
     r.state = 'clean'; r.boilerFault = false; r.tasks.boiler = true; r.tasks.lost = true;
     S.today.cleaned++; S.stats.cleaned++;
     if (!silent) {
-      addRep(0.05); sfx('chime'); vibrate(20);
+      addRep(0.05, '청소'); sfx('chime'); vibrate(20);
       var bn = $('roomDoneBanner');
       bn.innerHTML = '✨ 청소 완료! ' + r.no + '호 빈방 ✨<small>평판 +0.05 · 곧 카운터로 돌아갑니다</small>';
       bn.classList.remove('hidden');
@@ -1052,7 +1163,7 @@
         if (S.scene === 'room' && S.roomNo === roomNo) leaveRoom();
       }, 1350);
     } else {
-      addRep(0.03); sfx('ding');
+      addRep(0.03, '청소'); sfx('ding');
       toast('🧹 알바가 ' + r.no + '호 청소 완료!', 'good');
     }
     afterCleanUI();
@@ -1280,8 +1391,8 @@
     if (S.cur.wantId !== it.id) { toast('손님이 찾는 물건이 아니에요', 'amber'); sfx('deny'); return false; }
     it.returned = true; S.cur.decided = true; S.cur.decisionCorrect = true;
     S.today.tips += TIP_RATE; S.today.correct++; S.stats.correct++;
-    addMoney(TIP_RATE, false, true); addRep(0.3);
-    toast('🎁 분실물 전달 완료 · 팁 ₩10,000 · 평판 +0.3', 'good'); sfx('ding'); vibrate(20);
+    addMoney(TIP_RATE, false, true); addRep(0.3, '분실물');
+    toast('🎁 분실물 전달 완료 · 팁 ₩10,000 · 평판 +0.30', 'good'); sfx('ding'); vibrate(20);
     floatAt('+' + fmtW(TIP_RATE), 50, 42, 'good');
     S.cur.leaving = true; S.cur.leaveAt = 0.9;
     renderMonPanel(); renderMonitor(); updateHUD(); writeSave();
@@ -1296,6 +1407,7 @@
     var ringing = S.phone && S.phone.source === 'phone';
     ring.classList.toggle('hidden', !ringing);
     ph.classList.toggle('attn', !!ringing);
+    updateIdAlerts();
   }
   function triggerPhone(kind, roomNo, source) {
     var room = getRoom(roomNo);
@@ -1306,6 +1418,7 @@
     syncPhoneUI(); updateMonBadge();
     if (S.scene === 'monitor') { renderMonitor(); }
     if (S.scene === 'counter' && !modalOpen('idModal') && !modalOpen('pauseModal')) toast('☎️ 전화가 울립니다! 수화기를 누르세요', 'amber');
+    updateIdAlerts();
     writeSave();
     return true;
   }
@@ -1330,7 +1443,7 @@
     var occ = S.rooms.filter(function (r) { return r.state === 'occupied' || r.state === 'noise' || (r.state === 'clean' && S.phase === 'night'); });
     var rn = roomNo || (occ.length ? pick(occ).no : (S.rooms.length ? pick(S.rooms).no : null));
     S.cctv = { kind: kind || pick(['smoke', 'noise']), room: rn, left: 12, autoAt: 8 }; // autoAt: auto-방송 triggers when left <= 8 (4s elapsed)
-    updateCctvUI(); updateMonBadge(); sfx('tick');
+    updateCctvUI(); updateMonBadge(); updateIdAlerts(); sfx('tick');
     if (S.scene !== 'monitor') toast('📺 CCTV 감지! 모니터에서 확인하세요', 'amber');
     writeSave();
     return true;
@@ -1338,20 +1451,21 @@
   function updateCctvUI() {
     var al = $('cctvAlert');
     if (!al) return;
-    if (!S.cctv) { al.classList.add('hidden'); return; }
+    if (!S.cctv) { al.classList.add('hidden'); updateIdAlerts(); return; }
     al.classList.remove('hidden');
     var txt = S.cctv.kind === 'smoke' ? '⚠ 2층 복도 흡연 감지' : '⚠ 2층 복도 소음 감지';
     if (S.cctv.room) txt += ' · ' + S.cctv.room + '호 인근';
     $('cctvAlertTxt').textContent = txt;
     var b = al.querySelector('b');
     if (b) b.textContent = S.upgrades.cctv ? '📹 자동 방송 중…' : '📢 경고 방송';
+    updateIdAlerts();
   }
   function handleCctv(auto) {
     if (!S.cctv) return false;
     var up = !!S.upgrades.cctv;
     var gain = (auto || up) ? 0.08 : 0.10;
     S.cctv = null; S.stats.cctv++;
-    addRep(gain);
+    addRep(gain, 'CCTV');
     toast((auto || up ? '📢 자동 경고 방송 완료' : '📢 경고 방송 완료') + ' · 평판 +' + gain.toFixed(2), 'good');
     if (!auto) { sfx('ok'); vibrate(12); } else sfx('ding');
     updateCctvUI(); updateMonBadge(); if (S.scene === 'monitor') updateMonitorLive();
@@ -1360,7 +1474,7 @@
   }
   function cctvMissed() {
     if (!S.cctv) return;
-    S.cctv = null; addRep(-0.15);
+    S.cctv = null; addRep(-0.15, '방치');
     toast('📺 CCTV 감지 방치 — 평판 −0.15', 'bad'); sfx('deny');
     updateCctvUI(); updateMonBadge(); writeSave();
   }
@@ -1372,9 +1486,10 @@
   }
   function phoneInfo(ph) {
     var room = getRoom(ph.room);
-    if (ph.kind === 'noise') return { from: ph.room + '호 신고', quote: '"옆방이 너무 시끄러워요! 당장 조치해 주세요!"', desc: ph.room + '호 인근에서 소음 신고가 들어왔습니다. 10초 안에 응대하지 않으면 민원이 방치됩니다.' };
-    if (ph.kind === 'boiler') return { from: ph.room + '호', quote: '"온수가 안 나와요! 샤워를 못 하겠어요."', desc: ph.room + '호 손님이 온수 민원을 제기했습니다. 빈방으로 옮겨 드리거나 부분 환불해 주세요.' };
-    if (ph.kind === 'towel') return { from: ph.room + '호', quote: '"수건이 부족해요. 하나만 더 갖다 주세요."', desc: ph.room + '호 손님이 수건을 추가로 요청했습니다. (수건 재고 ' + S.stock.towel + '장)' };
+    var live = (ph.source === 'phone');
+    if (ph.kind === 'noise') return { from: ph.room + '호 신고', quote: '"옆방이 너무 시끄러워요! 당장 조치해 주세요!"', desc: ph.room + '호 인근에서 소음 신고가 들어왔습니다. ' + (live ? '10초 안에 응대하지 않으면 민원이 방치됩니다.' : '모니터에서 확인한 소음경고입니다 — 바로 응대해 주세요.') };
+    if (ph.kind === 'boiler') return { from: ph.room + '호', quote: '"온수가 안 나와요! 샤워를 못 하겠어요."', desc: ph.room + '호 손님이 온수 민원을 제기했습니다. 빈방으로 옮겨 드리거나 부분 환불해 주세요.' + (live ? ' (10초 안에 응대)' : '') };
+    if (ph.kind === 'towel') return { from: ph.room + '호', quote: '"수건이 부족해요. 하나만 더 갖다 주세요."', desc: ph.room + '호 손님이 수건을 추가로 요청했습니다. (수건 재고 ' + S.stock.towel + '장' + (S.stock.towel <= 0 ? ' — 재고 부족, 발주 필요' : '') + ')' + (live ? ' · 10초 안에 응대' : '') };
     return { from: ph.room + '호 빈방', quote: '삐- 삐- … (보일러 경고음)', desc: ph.room + '호 보일러에서 경고음이 계속 납니다. 지금 점검하면 ' + fmtW(BOILER_COST) + ', 무시하면 평판이 떨어집니다.' };
   }
   function phoneChoices(ph) {
@@ -1395,38 +1510,50 @@
       { label: '🙈 무시', sub: '평판 −0.2', act: 'ignore', ok: true }
     ];
   }
+  function updatePhoneTimerUI() {
+    var el = $('phLeft'); if (!el) return;
+    if (!S || !S.phone || !modalOpen('phoneModal') || S.phone.source !== 'phone') { el.classList.add('hidden'); return; }
+    el.classList.remove('hidden');
+    el.textContent = '⏱ ' + Math.max(0, S.phone.left).toFixed(1) + '초';
+  }
   function openPhoneModal() {
     var ph = S.phone; if (!ph) return false;
     var info = phoneInfo(ph);
     $('phFrom').textContent = info.from;
     $('phQuote').textContent = info.quote;
     $('phDesc').textContent = info.desc;
-    var choices = phoneChoices(ph), html = '';
+    var choices = phoneChoices(ph), html = '', note = '';
     choices.forEach(function (ch, i) {
       var dis = false, extra = '';
-      if (ch.needClean && !cleanRooms().length) { dis = true; extra = ' · 빈방 없음'; }
-      if (ch.needTowel && S.stock.towel <= 0) { dis = true; extra = ' · 수건 재고 없음'; }
-      html += '<button class="phChoice' + (dis ? '' : ' gold') + '" data-choice="' + i + '"' + (dis ? ' disabled' : '') + '><b>' + ch.label + '</b><small>' + ch.sub + extra + '</small></button>';
+      if (ch.needClean && !cleanRooms().length) { dis = true; extra = ' · 빈방 없음 — 청소 필요'; }
+      if (ch.needTowel && S.stock.towel <= 0) { dis = true; extra = ' · 재고 부족 — 발주 필요'; }
+      if (dis && ch.needTowel) note = '🧺 수건 재고가 없어요 — 모니터 → 비품 발주에서 수건을 주문하거나, 아래 소액 환불로 응대하세요.';
+      if (dis && ch.needClean) note = '🛏 지금은 빈방이 없어요 — 아래 부분 환불로 응대하세요.';
+      html += '<button class="phChoice' + (dis ? '' : ' gold') + '" data-choice="' + i + '"' + (dis ? ' disabled aria-disabled="true"' : '') + '><b>' + ch.label + (dis ? ' (사용 불가)' : '') + '</b><small>' + ch.sub + extra + '</small></button>';
     });
     html += '<button class="phChoice" data-choice="close" style="text-align:center"><b style="font-size:12px; color:#cfc6b0">나중에 받기 (계속 울림)</b></button>';
     $('phChoices').innerHTML = html;
+    var nt = $('phNote'); if (nt) { nt.textContent = note; nt.classList.toggle('hidden', !note); }
     $('phoneModal').classList.remove('hidden');
+    updatePhoneTimerUI();
     sfx('click');
     return true;
   }
-  function closePhoneModal() { $('phoneModal').classList.add('hidden'); }
+  function closePhoneModal() { $('phoneModal').classList.add('hidden'); updatePhoneTimerUI(); }
   function phoneChoose(idx) {
     var ph = S.phone; if (!ph) { closePhoneModal(); return false; }
     if (idx === 'close') { closePhoneModal(); return false; }
     var choices = phoneChoices(ph); var ch = choices[Number(idx)]; if (!ch) return false;
+    if (ch.needTowel && S.stock.towel <= 0) { toast('수건 재고 부족 — 발주 필요', 'bad'); sfx('deny'); return false; }
+    if (ch.needClean && !cleanRooms().length) { toast('빈방이 없습니다', 'bad'); sfx('deny'); return false; }
     var room = getRoom(ph.room);
     var result = '';
     if (ch.act === 'warn_call') {
       if (room && room.noise !== false) { if (room.state === 'noise') room.state = 'occupied'; }
-      addRep(0.08); result = '📞 전화 경고 완료 · 평판 +0.08';
+      addRep(0.08, '민원 응대'); result = '📞 전화 경고 완료 · 평판 +0.08';
     } else if (ch.act === 'direct') {
       if (room && room.state === 'noise') room.state = 'occupied';
-      addRep(0.18); result = '🚪 직접 주의 완료 · 평판 +0.18';
+      addRep(0.18, '민원 응대'); result = '🚪 직접 주의 완료 · 평판 +0.18';
     } else if (ch.act === 'move') {
       var cr = cleanRooms();
       if (!cr.length) { toast('빈방이 없습니다', 'bad'); sfx('deny'); return false; }
@@ -1434,22 +1561,22 @@
       var old = getRoom(ph.room);
       if (old) { old.state = 'dirty'; old.hasLost = false; old.hasBoiler = false; old.lostKind = null; old.boilerFault = false; old.tasks = { bed: false, trash: false, towel: false, lost: true, boiler: true }; }
       dest.state = 'occupied'; dest.tasks = { bed: true, trash: true, towel: true, lost: true, boiler: true };
-      addRep(0.12); result = '🚪 ' + ph.room + '호 손님 → ' + dest.no + '호 이동 · 평판 +0.12';
+      addRep(0.12, '민원 응대'); result = '🚪 ' + ph.room + '호 손님 → ' + dest.no + '호 이동 · 평판 +0.12';
       toast('🛏 ' + ph.room + '호는 청소가 필요해졌습니다', 'amber');
     } else if (ch.act === 'refund') {
-      spend(10000, 'refund'); addRep(0.12); result = '💸 부분 환불 −₩10,000 · 평판 +0.12';
+      spend(10000, 'refund'); addRep(0.12, '민원 응대'); result = '💸 부분 환불 −₩10,000 · 평판 +0.12';
     } else if (ch.act === 'towel') {
       if (S.stock.towel <= 0) { toast('수건 재고가 없습니다', 'bad'); sfx('deny'); return false; }
       S.stock.towel--; if (room && room.state === 'noise') room.state = 'occupied';
-      addRep(0.10); result = '🧺 수건 전달 완료 · 평판 +0.10';
+      addRep(0.10, '민원 응대'); result = '🧺 수건 전달 완료 · 평판 +0.10';
     } else if (ch.act === 'refund3') {
-      spend(3000, 'refund'); addRep(0.02); result = '💸 소액 환불 −₩3,000 · 평판 +0.02';
+      spend(3000, 'refund'); addRep(0.02, '민원 응대'); result = '💸 소액 환불 −₩3,000 · 평판 +0.02';
     } else if (ch.act === 'fix') {
       var fr = getRoom(ph.room);
       if (fr) { fr.boilerFault = false; fr.tasks.boiler = true; if (fr.state === 'dirty' && roomAllDone(fr)) { fr.state = 'clean'; S.today.cleaned++; } }
-      spend(BOILER_COST, 'repair'); addRep(0.05); result = '🛠 보일러 점검 완료 −' + fmtW(BOILER_COST) + ' · 평판 +0.05';
+      spend(BOILER_COST, 'repair'); addRep(0.05, '민원 응대'); result = '🛠 보일러 점검 완료 −' + fmtW(BOILER_COST) + ' · 평판 +0.05';
     } else if (ch.act === 'ignore') {
-      addRep(-0.2); result = '🙈 보일러 경고 무시 — 평판 −0.2';
+      addRep(-0.2, '방치'); result = '🙈 보일러 경고 무시 — 평판 −0.20';
     }
     S.phone = null;
     closePhoneModal(); syncPhoneUI();
@@ -1461,11 +1588,16 @@
   function phoneMissed() {
     var ph = S.phone; if (!ph) return;
     S.phone = null; S.today.missed++; S.stats.missed++;
-    syncPhoneUI(); addRep(-0.3);
-    toast('☎️ 민원 방치 — 평판 −0.3', 'bad'); sfx('buzz');
+    closePhoneModal();
+    syncPhoneUI(); addRep(-0.3, '방치');
+    /* 방치 페널티 후 같은 방의 소음경고 타일이 남아 +(0.08) 회수가 되던 버그 수정: 방치된 소음 민원은 상태도 정리 */
+    var pr = getRoom(ph.room);
+    if (ph.kind === 'noise' && pr && pr.state === 'noise') pr.state = 'occupied';
+    toast('☎️ 민원 방치 — 평판 −0.30', 'bad'); sfx('buzz');
     S.missedTonight++;
     if (S.missedTonight >= 2) { S.missedTonight = 0; applyWarning(1); toast('민원 2회 방치 — 경고 +1', 'bad'); }
-    updateMonBadge(); if (S.scene === 'monitor') renderMonitor();
+    updateMonBadge(); renderKeyRack(); if (S.scene === 'monitor') renderMonitor();
+    updateIdAlerts();
     writeSave();
   }
 
@@ -1502,7 +1634,7 @@
     }
   }
   function resetRunState() {
-    var muted = S ? S.muted : false;
+    var muted = readMutePref();
     S = freshState(1); S.muted = muted;
     initRooms(); rollMorningTasks(1, true);
     $('overModal').classList.add('hidden');
@@ -1511,11 +1643,13 @@
     $('phoneModal').classList.add('hidden');
     $('pauseModal').classList.add('hidden');
     $('rulesModal').classList.add('hidden');
+    $('newConfirmModal').classList.add('hidden');
     $('morningBar').classList.add('hidden');
     forceCounter();
     hideCustomerUI();
   }
   function newGame() {
+    refreshToday();
     $('titleScreen').classList.add('hidden');
     resetRunState();
     S.phase = 'checkout';
@@ -1570,6 +1704,7 @@
     if (S.scene === 'monitor') closeMonitor();
     closePhoneModal(); closeId();
     S.phase = 'night'; S.elapsed = 0; S.phaseLeft = NIGHT_LEN; S.clockMin = 1080; S.nudged = false;
+    refreshToday();
     S.raid = (S.day % 2 === 0);
     S.today.missed = S.today.missed || 0;
     S.missedTonight = 0;
@@ -1606,7 +1741,7 @@
   }
   function renderSummary() {
     var t = S.today;
-    var expense = t.repair + t.refund + t.supplies + t.staff + t.upgrade;
+    var expense = t.repair + t.refund + t.supplies + t.staff + t.upgrade + (t.hint || 0);
     var gross = t.lodging + t.dael + t.tips;
     var net = gross - expense;
     $('sumDayNum').textContent = S.day; $('sumDayNum2').textContent = S.day;
@@ -1622,15 +1757,33 @@
     if (t.supplies) L.push('<div class="sumLine minus"><span>비품 발주</span><b>−' + fmtW(t.supplies) + '</b></div>');
     if (t.staff) L.push('<div class="sumLine minus"><span>알바 고용</span><b>−' + fmtW(t.staff) + '</b></div>');
     if (t.upgrade) L.push('<div class="sumLine minus"><span>시설 투자</span><b>−' + fmtW(t.upgrade) + '</b></div>');
+    if (t.hint) L.push('<div class="sumLine minus"><span>지적 힌트<small>' + (t.hintPaid || 0) + '회</small></span><b>−' + fmtW(t.hint) + '</b></div>');
     L.push('<div class="sumLine total"><span>순이익</span><b>' + (net >= 0 ? '+' : '−') + fmtW(Math.abs(net)) + '</b></div>');
     $('sumLines').innerHTML = L.join('');
-    var dro = S.rep - S.repDayStart;
-    $('sumRep').innerHTML = '평판 <b>' + S.repDayStart.toFixed(1) + ' → ' + S.rep.toFixed(1) + '</b> (' + (dro >= 0 ? '+' : '−') + Math.abs(dro).toFixed(1) + ') · 경고 <b>' + S.warnings + '/' + MAX_WARN + '</b>' + (t.missed ? ' · 놓친 민원 ' + t.missed : '');
+    var dro = Math.round((S.rep - S.repDayStart) * 100) / 100;
+    $('sumRep').innerHTML = '평판 <b>' + S.repDayStart.toFixed(2) + ' → ' + S.rep.toFixed(2) + '</b> (' + (dro >= 0 ? '+' : '−') + Math.abs(dro).toFixed(2) + ') · 경고 <b>' + S.warnings + '/' + MAX_WARN + '</b>' + (t.missed ? ' · 놓친 민원 ' + t.missed : '');
+    $('sumRepLog').innerHTML = renderRepLog(t);
     $('sumCash').innerHTML = '보유 현금 <b>' + fmtW(S.cash) + '</b>';
     $('sumNextDay').textContent = S.day + 1;
   }
+  function renderRepLog(t) {
+    if (!t || !t.repLog || !t.repLog.length) return '평판 변동 내역 없음';
+    var order = ['청소', '정확 판정', '단골', '오판', '민원 응대', '방치', 'CCTV', '분실물', '생수'];
+    var agg = {};
+    t.repLog.forEach(function (r) { agg[r.l] = Math.round(((agg[r.l] || 0) + r.d) * 100) / 100; });
+    var keys = Object.keys(agg).filter(function (k) { return Math.abs(agg[k]) >= 0.005; });
+    keys.sort(function (a, b) { var ia = order.indexOf(a), ib = order.indexOf(b); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib); });
+    if (!keys.length) return '평판 변동 내역 없음';
+    var html = '평판 내역: ';
+    keys.forEach(function (k) {
+      var v = agg[k];
+      html += '<span class="' + (v > 0 ? 'up' : 'down') + '">' + escapeHtml(k) + ' ' + (v > 0 ? '+' : '−') + Math.abs(v).toFixed(2) + '</span>';
+    });
+    return html;
+  }
   function nextDay() {
     if (S.phase !== 'closing') return false;
+    refreshToday();
     $('summaryModal').classList.add('hidden');
     S.day++; S.today = freshToday(); S.repDayStart = S.rep;
     S.elapsed = 0; S.plan = []; S.planIdx = 0; S.phoneAt = []; S.cctvAt = [];
@@ -1657,7 +1810,7 @@
     $('overDay').textContent = 'DAY ' + S.day;
     $('overCash').textContent = fmtW(S.cash);
     $('overCheckins').textContent = S.stats.checkins;
-    $('overRep').textContent = S.rep.toFixed(1);
+    $('overRep').textContent = S.rep.toFixed(2);
     $('overReason').textContent = (S.lastWrongReason || '불량 손님 입실 · 민원 방치') + ' — 경고 3회가 누적되어 영업정지 처분을 받았습니다.';
     $('overModal').classList.remove('hidden');
     sfx('buzz'); shakeStage();
@@ -1675,13 +1828,13 @@
     if (S.phase !== 'morning' && S.phase !== 'night') { toast('근무 중에만 일시정지할 수 있어요'); return; }
     if (anyBlockingModal()) return;
     S.paused = true;
-    $('pauseInfo').textContent = 'DAY ' + S.day + ' · ' + clockText() + ' · ' + fmtW(S.cash) + ' · 평판 ' + S.rep.toFixed(1);
+    $('pauseInfo').textContent = 'DAY ' + S.day + ' · ' + clockText() + ' · ' + fmtW(S.cash) + ' · 평판 ' + S.rep.toFixed(2);
     $('btnPauseSound').textContent = S.muted ? '🔇 소리 꺼짐' : '🔊 소리 켜짐';
     $('pauseModal').classList.remove('hidden');
     sfx('click');
   }
   function closePause() { $('pauseModal').classList.add('hidden'); S.paused = false; sfx('click'); writeSave(); }
-  function openRules() { $('rulesModal').classList.remove('hidden'); sfx('paper'); }
+  function openRules() { refreshToday(); $('rulesModal').classList.remove('hidden'); sfx('paper'); }
   function closeRules() { $('rulesModal').classList.add('hidden'); sfx('click'); }
   function finishRules() {
     closeRules();
@@ -1691,11 +1844,25 @@
     }
   }
   function toggleSound() {
-    S.muted = !S.muted; applyMute(); writeSave();
+    S.muted = !S.muted; writeMutePref(S.muted); applyMute(); writeSave();
     if (!S.muted) { initAudio(); sfx('click'); }
     toast(S.muted ? '🔇 음소거' : '🔊 소리 켜짐');
     var b = $('btnPauseSound'); if (b) b.textContent = S.muted ? '🔇 소리 꺼짐' : '🔊 소리 켜짐';
   }
+  function liveSaveInfo() {
+    var sv = loadSavedRaw();
+    if (!sv) return null;
+    if (!(sv.phase === 'morning' || sv.phase === 'night' || sv.phase === 'closing' || sv.phase === 'checkout')) return null;
+    return sv;
+  }
+  function askNewGame() {
+    var sv = liveSaveInfo();
+    if (!sv) { newGame(); return; }
+    $('newConfirmTxt').innerHTML = '저장된 게임이 있어요.<br><b>DAY ' + (sv.day || 1) + ' · ' + fmtW(sv.cash || 0) + ' · 평판 ' + (Number(sv.rep) || 0).toFixed(2) + '</b><br>새로 시작하면 기존 저장이 지워집니다.';
+    $('newConfirmModal').classList.remove('hidden');
+    sfx('click');
+  }
+  function closeNewConfirm() { $('newConfirmModal').classList.add('hidden'); }
   function updateTitleUI() {
     var canContinue = savedExists && !!savedRaw && savedRaw.saved && (savedRaw.phase === 'morning' || savedRaw.phase === 'night' || savedRaw.phase === 'closing' || savedRaw.phase === 'checkout');
     $('btnContinue').classList.toggle('hidden', !canContinue);
@@ -1703,6 +1870,7 @@
   }
   function continueGame() {
     if (!savedRaw) return false;
+    refreshToday();
     $('titleScreen').classList.add('hidden');
     S = applySaved(savedRaw);
     S.paused = false; S.hint = false; S.overPending = 0;
@@ -1747,45 +1915,52 @@
     if (S.phaseLeft <= 0) { S.phaseLeft = 0; S.clockMin = 780; startNight(); return; }
   }
   function tickNight(dt) {
-    S.phaseLeft -= dt; S.elapsed += dt;
-    S.clockMin = 1080 + (1 - clamp(S.phaseLeft, 0, NIGHT_LEN) / NIGHT_LEN) * 480;
-    /* active customer */
-    var c = S.cur;
-    if (c) {
-      if (c.trayAt > 0) { c.trayAt -= dt; if (c.trayAt <= 0 && c.idOnTray && !c.trayShown) { c.trayShown = true; if (S.scene === 'counter') { $('trayId').classList.remove('hidden'); sfx('paper'); } } }
-      if (c.leaving) { c.leaveAt -= dt; if (c.leaveAt <= 0) resolveCur(); }
-      else if (c.type === 'lost' && !c.decided) { c.waitLeft -= dt; if (c.waitLeft <= 0) lostVisitorLeft(); }
-    }
-    /* spawn next customer */
-    if (!S.cur && S.planIdx < S.plan.length && S.elapsed >= S.nextAt && S.phaseLeft > 9 && S.autoOn !== false && !modalOpen('idModal') && !modalOpen('phoneModal') && !modalOpen('pauseModal') && !S.paused) {
-      spawnNext();
-    }
-    /* ringing phone */
-    if (S.phone && S.phone.source === 'phone') {
-      if (!modalOpen('phoneModal') && !modalOpen('idModal') && !modalOpen('pauseModal')) {
-        S.phone.left -= dt;
-        ringAcc -= dt;
-        if (ringAcc <= 0) { sfx('ring'); ringAcc = 1.05; }
-        if (S.phone.left <= 0) { phoneMissed(); }
+    var idOpen = modalOpen('idModal'), rulesOpen = modalOpen('rulesModal'), memoOpen = modalOpen('memoWrap'), pauseOpen = modalOpen('pauseModal');
+    var phoneOpen = modalOpen('phoneModal');
+    /* ID 모달·수칙·메모·일시정지를 보는 동안은 밤 전체 정지 */
+    if (idOpen || rulesOpen || memoOpen || pauseOpen) return;
+    var monOpen = (S.scene === 'monitor');
+    /* 모니터 열람·전화 응답 모달 중에는 밤 시계·손님·도착 스케줄을 멈춤 (전화 응답 모달에선 10초 제한만 계속 흔름) */
+    var flowFrozen = monOpen || phoneOpen;
+    if (!flowFrozen) {
+      S.phaseLeft -= dt; S.elapsed += dt;
+      S.clockMin = 1080 + (1 - clamp(S.phaseLeft, 0, NIGHT_LEN) / NIGHT_LEN) * 480;
+      /* active customer */
+      var c = S.cur;
+      if (c) {
+        if (c.trayAt > 0) { c.trayAt -= dt; if (c.trayAt <= 0 && c.idOnTray && !c.trayShown) { c.trayShown = true; if (S.scene === 'counter' && !S.awaitingRoom && !c.decided) { $('trayId').classList.remove('hidden'); sfx('paper'); } } }
+        if (c.leaving) { c.leaveAt -= dt; if (c.leaveAt <= 0) resolveCur(); }
+        else if (c.type === 'lost' && !c.decided) { c.waitLeft -= dt; if (c.waitLeft <= 0) lostVisitorLeft(); }
+      }
+      /* spawn next customer */
+      if (!S.cur && S.planIdx < S.plan.length && S.elapsed >= S.nextAt && S.phaseLeft > 9 && S.autoOn !== false) {
+        spawnNext();
       }
     }
-    /* cctv */
-    if (S.cctv) {
-      if (!modalOpen('pauseModal')) {
-        S.cctv.left -= dt;
-        if (S.upgrades.cctv && S.cctv.left <= S.cctv.autoAt) { handleCctv(true); }
-        else if (S.cctv.left <= 0) { cctvMissed(); }
+    /* ringing phone: 울린 뒤 10초 안에 응대하지 않으면 방치 — 모달을 열어도 제한 시간은 계속 흔다 */
+    if (S.phone && S.phone.source === 'phone' && !monOpen) {
+      S.phone.left -= dt;
+      ringAcc -= dt;
+      if (ringAcc <= 0) { sfx('ring'); ringAcc = 1.05; }
+      if (S.phone.left <= 0) { phoneMissed(); }
+    }
+    /* cctv: 모니터에서는 계속 흐르고(자동 방송·방치 판정), 전화 모달 중에는 잠시 멉춤 */
+    if (S.cctv && !phoneOpen) {
+      S.cctv.left -= dt;
+      if (S.upgrades.cctv && S.cctv.left <= S.cctv.autoAt) { handleCctv(true); }
+      else if (S.cctv.left <= 0) { cctvMissed(); }
+    }
+    /* scheduled complaints / cctv */
+    if (!flowFrozen && S.autoOn !== false) {
+      if (S.phoneAt.length && S.elapsed >= S.phoneAt[0] && !S.phone) {
+        var pt = S.phoneAt.shift();
+        if (!triggerPhoneComplaint()) S.phoneAt.unshift(S.elapsed + 7);
+      }
+      if (S.cctvAt.length && S.elapsed >= S.cctvAt[0] && !S.cctv) {
+        S.cctvAt.shift(); triggerCctv();
       }
     }
-    /* scheduled complaints */
-    if (S.autoOn !== false && S.phoneAt.length && S.elapsed >= S.phoneAt[0] && !S.phone && !modalOpen('idModal') && !modalOpen('phoneModal') && !modalOpen('pauseModal')) {
-      var pt = S.phoneAt.shift();
-      if (!triggerPhoneComplaint()) S.phoneAt.unshift(S.elapsed + 7);
-    }
-    if (S.autoOn !== false && S.cctvAt.length && S.elapsed >= S.cctvAt[0] && !S.cctv) {
-      S.cctvAt.shift(); triggerCctv();
-    }
-    if (S.phaseLeft <= 0) { S.phaseLeft = 0; S.clockMin = 1560; endNight(); return; }
+    if (!flowFrozen && S.phaseLeft <= 0) { S.phaseLeft = 0; S.clockMin = 1560; endNight(); return; }
   }
   function loop(now) {
     var dt = lastNow ? Math.min(0.25, (now - lastNow) / 1000) : 0;
@@ -1809,7 +1984,8 @@
         if (liveAcc >= 0.3) {
           liveAcc = 0;
           if (S.scene === 'monitor') updateMonitorLive();
-          if (S.phone && S.phone.source === 'phone' && S.scene === 'monitor') updateMonitorLive();
+          if (S.phone && S.phone.source === 'phone') { if (S.scene === 'monitor') updateMonitorLive(); updatePhoneTimerUI(); }
+          updateIdAlerts();
         }
         saveAcc += dt;
         if (saveAcc >= 5) { saveAcc = 0; writeSave(); }
@@ -1826,7 +2002,7 @@
       { k: 'DAY', v: String(S.day) },
       { k: '시간', v: clockText() },
       { k: '현금', v: fmtW(S.cash) },
-      { k: '평판', v: S.rep.toFixed(1) },
+      { k: '평판', v: S.rep.toFixed(2) },
       { k: '경고', v: S.warnings + '/' + MAX_WARN },
       { k: '화면', v: screenName() },
       { k: '뷰포트', v: window.innerWidth + '×' + window.innerHeight }
@@ -1938,14 +2114,29 @@
     /* key rack */
     $('keyRack').addEventListener('click', function (e) {
       var b = e.target.closest ? e.target.closest('.roomKey') : null; if (!b) return;
+      /* 열쇠 터치 영역을 넓힘에 따라 겹침은 탭 지점에서 가장 가까운 열쇠로 판정 */
+      if (e.clientX || e.clientY) {
+        var keys = $('keyRack').querySelectorAll('.roomKey');
+        var bd = Infinity, best = b;
+        for (var ki = 0; ki < keys.length; ki++) {
+          var kr = keys[ki].getBoundingClientRect();
+          var ddx = e.clientX - (kr.left + kr.width / 2), ddy = e.clientY - (kr.top + kr.height * 0.62);
+          var dd = ddx * ddx + ddy * ddy;
+          if (dd < bd) { bd = dd; best = keys[ki]; }
+        }
+        b = best;
+      }
       var no = b.dataset.no, r = getRoom(no); if (!r) return;
       if (S.awaitingRoom && S.cur) { pickRoom(no); return; }
       if (S.phase === 'morning' || (S.phase === 'night' && S.scene === 'counter')) {
         if (r.state === 'dirty') { enterRoom(no); }
         else if (r.state === 'clean') { if (S.phase === 'night') toast(no + '호 빈방 — 손님 체크인 때 선택하세요'); else toast(no + '호는 이미 청소 완료된 빈방입니다'); }
-        else toast(no + '호는 입실 중입니다');
-      } else if (S.phase === 'night' && S.scene !== 'counter') {
-        if (r.state === 'dirty' && S.scene === 'monitor') { }
+        else if (r.state === 'noise') {
+          if (S.phone) { toast('☎️ 전화가 울립니다 — 먼저 수화기를 받으세요', 'amber'); sfx('click'); }
+          else { S.phone = { kind: 'noise', room: no, source: 'monitor', left: 999 }; syncPhoneUI(); openPhoneModal(); if (S.scene === 'monitor') renderMonitor(); }
+        }
+        else if (r.state === 'occupied') toast(no + '호는 입실 중입니다');
+        else toast(no + '호 상태를 확인하세요');
       }
     });
 
@@ -1968,7 +2159,6 @@
     $('roomBack').addEventListener('click', function () { leaveRoom(); });
     $('hsBed').addEventListener('click', function () { doTask('bed'); });
     $('hsTrash1').addEventListener('click', function () { doTask('trash'); });
-    $('hsTrash2').addEventListener('click', function () { doTask('trash'); });
     $('hsTowel').addEventListener('click', function () { doTask('towel'); });
     $('hsLost').addEventListener('click', function () { doTask('lost'); });
     $('hsBoiler').addEventListener('click', function () { doTask('boiler'); });
@@ -2003,6 +2193,7 @@
     $('idHintBtn').addEventListener('click', toggleHint);
     $('idReject').addEventListener('click', function () { decide('reject'); });
     $('idAllow').addEventListener('click', function () { decide('allow'); });
+    $('idFull').addEventListener('click', function () { decide('full'); });
     $('idModal').addEventListener('click', function (e) { if (e.target === $('idModal')) closeId(); });
 
     /* phone modal */
@@ -2027,7 +2218,10 @@
     $('rulesModal').addEventListener('click', function (e) { if (e.target === $('rulesModal')) finishRules(); });
 
     /* title */
-    $('btnNewGame').addEventListener('click', function () { initAudio(); applyMute(); newGame(); });
+    $('btnNewGame').addEventListener('click', function () { initAudio(); applyMute(); askNewGame(); });
+    $('btnNewConfirm').addEventListener('click', function () { closeNewConfirm(); newGame(); });
+    $('btnNewCancel').addEventListener('click', function () { closeNewConfirm(); sfx('click'); });
+    $('newConfirmModal').addEventListener('click', function (e) { if (e.target === $('newConfirmModal')) closeNewConfirm(); });
     $('btnContinue').addEventListener('click', function () { initAudio(); applyMute(); continueGame(); });
 
     /* HUD tools */
@@ -2061,7 +2255,8 @@
     /* keyboard */
     window.addEventListener('keydown', function (e) {
       if (e.key === 'Escape') {
-        if (modalOpen('memoWrap')) closeMemo();
+        if (modalOpen('newConfirmModal')) closeNewConfirm();
+        else if (modalOpen('memoWrap')) closeMemo();
         else if (modalOpen('rulesModal')) finishRules();
         else if (modalOpen('pauseModal')) closePause();
         else if (modalOpen('idModal')) closeId();
@@ -2094,9 +2289,10 @@
     stage = $('stage');
     loadMemos(); loadSavedRaw();
     savedRaw = loadSavedRaw(); savedExists = !!savedRaw;
-    if (savedRaw) S = applySaved(savedRaw); else { S = freshState(1); initRooms(); rollMorningTasks(1, true); }
+    if (savedRaw) S = applySaved(savedRaw); else { S = freshState(1); S.muted = readMutePref(); initRooms(); rollMorningTasks(1, true); }
     S.paused = false; S.hint = false; S.overPending = 0;
     if (savedRaw) S.phase = 'title';
+    refreshToday();
     fitStage(); buildDrops(); wire();
     /* static art */
     $('bedClean').innerHTML = bedCleanSVG();
@@ -2132,7 +2328,8 @@
         roomNo: S.roomNo, monPanel: S.monPanel, hint: S.hint, plan: S.plan.slice(), planIdx: S.planIdx,
         modals: { id: modalOpen('idModal'), phone: modalOpen('phoneModal'), summary: modalOpen('summaryModal'), over: modalOpen('overModal'), pause: modalOpen('pauseModal'), rules: modalOpen('rulesModal'), memo: modalOpen('memoWrap'), title: modalOpen('titleScreen') },
         wide: document.body.classList.contains('wide'), dataWide: document.documentElement.getAttribute('data-wide'), scale: scale,
-        hasSave: !!loadSavedRaw(), memos: MEMOS.length
+        hasSave: !!loadSavedRaw(), memos: MEMOS.length,
+        todayStr: todayStr(), hintLeft: hintRemaining(), mutedPref: readMutePref()
       };
     },
     seed: function (n) { rng = mulberry32(n >>> 0); },
@@ -2165,9 +2362,13 @@
     toggleSound: toggleSound, openMemo: openMemo, closeMemo: closeMemo, saveMemo: saveMemo,
     setRep: function (v) { S.rep = clamp(v, 0, 5); updateHUD(); },
     setCash: function (v) { S.cash = v; updateHUD(); },
+    setStock: function (k, v) { if (S.stock[k] != null) S.stock[k] = Math.max(0, Number(v) || 0); },
+    todayObj: function () { return Object.assign({}, TODAY); },
+    setToday: function (y, m, d) { TODAY = { y: y, m: m, d: d }; refreshToday(); },
+    askNewGame: askNewGame, closeNewConfirm: closeNewConfirm,
     setWarnings: function (v) { S.warnings = clamp(v, 0, MAX_WARN); updateHUD(); },
     addLost: function (kind) { S.lostItems.push({ id: 'LX' + Date.now(), kind: kind || 'earbud', name: LOST_META[kind || 'earbud'].name, emoji: LOST_META[kind || 'earbud'].emoji, room: '202', day: S.day, returned: false }); },
-    resetAll: function () { try { localStorage.removeItem(LS_SAVE); localStorage.removeItem(LS_MEMO); } catch (e) { } savedExists = false; savedRaw = null; MEMOS = []; updateMemoBadge(); },
+    resetAll: function () { try { localStorage.removeItem(LS_SAVE); localStorage.removeItem(LS_MEMO); localStorage.removeItem(LS_MUTE); } catch (e) { } savedExists = false; savedRaw = null; MEMOS = []; updateMemoBadge(); if (S) { S.muted = false; applyMute(); } },
     writeSave: writeSave,
     clockText: clockText
   };
