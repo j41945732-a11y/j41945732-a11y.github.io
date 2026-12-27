@@ -32,11 +32,33 @@ button:active{filter:brightness(.94);}
 /* 주문 티켓 (top-left) */
 #orderPill{
   position:absolute; left:calc(.55rem + env(safe-area-inset-left)); top:calc(.45rem + env(safe-area-inset-top));
-  display:flex; align-items:center; gap:.5rem; height:3.1rem; padding:.2rem .9rem .2rem .35rem;
+  display:flex; align-items:center; gap:.5rem; height:3.1rem; padding:.2rem .7rem .2rem .35rem;
   border-radius:1.05rem; background:var(--glass); border:1px solid var(--glassLine);
   box-shadow:0 .35rem .9rem rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.10);
   backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); min-width:13.2rem; max-width:19rem;
+  pointer-events:auto; cursor:pointer;
 }
+#orderPill:active{filter:brightness(.95);}
+#orderMore{font-size:.72rem; font-weight:900; color:#ffcf8a; opacity:.85; margin-left:.05rem; flex:none;}
+#recipePop{
+  position:absolute; left:calc(.55rem + env(safe-area-inset-left)); top:calc(3.72rem + env(safe-area-inset-top));
+  width:min(17.5rem,74vw); max-height:calc(100vh - 6.4rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  overflow-y:auto; -webkit-overflow-scrolling:touch; pointer-events:auto;
+  background:var(--glass2); border:1px solid rgba(255,200,120,.4); border-radius:1rem;
+  box-shadow:0 .55rem 1.5rem rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.10);
+  backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); padding:.5rem .65rem .55rem; z-index:70;
+}
+#recipePop .rpTitle{display:flex; align-items:baseline; gap:.4rem; font-size:.84rem; font-weight:900; color:#fff4dc; margin-bottom:.28rem;}
+#recipePop .rpTitle em{font-style:normal; font-size:.68rem; font-weight:900; color:#ffcf8a;}
+#recipePop .rpRow{display:flex; align-items:center; gap:.38rem; padding:.15rem 0; font-size:.72rem; font-weight:800; color:#e9dfcd;}
+#recipePop .rpCheck{width:1.05rem; height:1.05rem; border-radius:50%; border:1.5px solid rgba(255,255,255,.32); display:flex; align-items:center; justify-content:center; font-size:.62rem; flex:none; color:transparent; background:rgba(255,255,255,.05);}
+#recipePop .rpRow.done .rpCheck{background:#3f9b58; border-color:#9be29b; color:#fff;}
+#recipePop .rpRow.done .rpTxt{color:#c9f0c9;}
+#recipePop .rpRow.opt .rpTxt{color:#c9c0b0;}
+#recipePop .rpQty{margin-left:auto; font-size:.64rem; font-weight:800; color:#ffcf8a; white-space:nowrap;}
+#recipePop .rpNote{margin-top:.3rem; padding-top:.28rem; border-top:1px solid rgba(255,255,255,.1); font-size:.6rem; font-weight:800; color:#ffb98a; line-height:1.35;}
+#recipePop .rpNote.ok{color:#9be29b;}
+#recipePop .rpTip{font-size:.58rem; font-weight:700; color:#bfb6a6; margin-top:.2rem; line-height:1.35;}
 #orderPill .oIco{width:2.6rem; height:2.6rem; flex:none; border-radius:.8rem; background:radial-gradient(circle at 35% 30%,#4a4e58,#2a2c33); border:1px solid rgba(255,255,255,.12); display:flex; align-items:center; justify-content:center;}
 #orderPill .oIco svg{width:2.15rem; height:2.15rem;}
 #orderPill .oInfo{flex:1; min-width:0; display:flex; flex-direction:column; gap:.16rem;}
@@ -66,6 +88,8 @@ button:active{filter:brightness(.94);}
 .iconBtn{pointer-events:auto; width:2.35rem; height:2.35rem; border-radius:.78rem; background:var(--glass); border:1px solid var(--glassLine); box-shadow:0 .3rem .7rem rgba(0,0,0,.32), inset 0 1px 0 rgba(255,255,255,.10); backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); display:flex; align-items:center; justify-content:center; font-size:1.08rem; position:relative; flex:none;}
 .iconBtn:active{transform:translateY(.08rem);}
 .iconBtn.on{background:linear-gradient(180deg,#ffc768,#f2913a); color:#2a1608; border-color:#ffe2ad;}
+.iconBtn.muted{background:rgba(44,46,52,.72); color:#9a9388; border-color:rgba(255,255,255,.09);}
+.iconBtn.muted::after{content:''; position:absolute; left:20%; right:20%; top:50%; height:.14rem; border-radius:.1rem; background:#e8483a; transform:rotate(-45deg); box-shadow:0 0 .2rem rgba(0,0,0,.5);}
 #memoBadge{position:absolute; top:-.32rem; right:-.32rem; min-width:1.05rem; height:1.05rem; padding:0 .22rem; border-radius:.6rem; background:#e8483a; color:#fff; font-size:.6rem; font-weight:900; display:flex; align-items:center; justify-content:center; border:1px solid rgba(255,255,255,.75);}
 
 /* 하단 도구 도크 */
@@ -90,6 +114,8 @@ button:active{filter:brightness(.94);}
 }
 .toolBtn.active .tLbl{color:#ffe2ad;}
 .toolBtn.glow{animation:toolGlow .75s infinite alternate;}
+.toolBtn.suggest{box-shadow:inset 0 0 0 .12rem rgba(255,214,122,.6); border-color:rgba(255,214,122,.5);}
+.toolBtn.suggest::after{content:''; position:absolute; top:.24rem; right:.24rem; width:.42rem; height:.42rem; border-radius:50%; background:#ffcf7a; box-shadow:0 0 .4rem rgba(255,190,90,.9);}
 .toolBtn.deny{animation:shake .28s;}
 /* 도구 선택 핸들 (도크 위 작은 삼각형) */
 .toolBtn.active::before{content:''; position:absolute; top:-.52rem; left:50%; width:.62rem; height:.62rem; background:#ffc768; border-radius:.12rem; transform:translateX(-50%) rotate(45deg); box-shadow:0 0 .5rem rgba(255,190,90,.8);}
@@ -98,8 +124,8 @@ button:active{filter:brightness(.94);}
 /* 3D 월드 가이드 링 */
 #guideRing{position:absolute; left:0; top:0; width:5.2rem; height:5.2rem; margin:-2.6rem 0 0 -2.6rem; border-radius:50%; pointer-events:none; will-change:transform; display:none;}
 #guideRing::before{content:''; position:absolute; inset:0; border-radius:50%; border:.22rem solid rgba(255,214,122,.95); box-shadow:0 0 1rem rgba(255,190,90,.85), inset 0 0 1rem rgba(255,190,90,.5); animation:ringPulse .8s infinite alternate;}
-#guideRing::after{content:attr(data-label); position:absolute; left:50%; bottom:calc(100% - .15rem); transform:translateX(-50%); white-space:nowrap; font-size:.7rem; font-weight:800; padding:.12rem .5rem; border-radius:.6rem; background:rgba(28,22,16,.88); color:#ffe2ad; border:1px solid rgba(255,200,120,.4);}
-#guideRing[data-label=""]::after, #guideRing:not([data-label])::after{display:none;}
+#guideRing .guideLbl{position:absolute; left:50%; bottom:calc(100% - .15rem); transform:translateX(-50%); white-space:nowrap; font-size:.7rem; font-weight:800; padding:.12rem .5rem; border-radius:.6rem; background:rgba(28,22,16,.88); color:#ffe2ad; border:1px solid rgba(255,200,120,.4); pointer-events:none;}
+#guideRing[data-label=""] .guideLbl, #guideRing:not([data-label]) .guideLbl{display:none;}
 
 /* 조리 진행 링 (빵/계란 위) */
 .cookRing{position:absolute; left:0; top:0; width:4.7rem; height:4.7rem; margin:-2.35rem 0 0 -2.35rem; border-radius:50%; pointer-events:none; will-change:transform; display:none;}
@@ -108,6 +134,8 @@ button:active{filter:brightness(.94);}
 .cookRing.ready .crBg{filter:drop-shadow(0 0 .3rem rgba(120,240,140,.95));}
 .cookRing.ready .crLbl{background:#2f8f45; color:#fff; animation:blink .6s infinite alternate;}
 .cookRing.wait .crLbl{background:rgba(60,54,48,.8);}
+.cookRing.burnt .crBg{filter:drop-shadow(0 0 .25rem rgba(210,90,50,.9));}
+.cookRing.burnt .crLbl{background:#6b3418; color:#ffd2a8; animation:none;}
 /* 햄·치즈용 작은 진행 링 */
 .cookRing.topRing{width:3.6rem; height:3.6rem; margin:-1.8rem 0 0 -1.8rem;}
 .cookRing.topRing .crLbl{font-size:.52rem; padding:.06rem .32rem; background:rgba(60,54,48,.8);}
@@ -154,7 +182,18 @@ button:active{filter:brightness(.94);}
 .mCash{font-size:.76rem; font-weight:800; color:#ffcf8a; background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.12); border-radius:.8rem; padding:.2rem .65rem; white-space:nowrap;}
 .mCash b{color:#ffe27a; font-size:.95rem; margin-left:.2rem;}
 .xBtn{width:2.1rem; height:2.1rem; border-radius:.65rem; background:rgba(255,255,255,.1); color:#ffe8c2; font-size:.95rem; font-weight:900; flex:none;}
-.mBody{flex:1; min-height:0; overflow-y:auto; -webkit-overflow-scrolling:touch; overscroll-behavior:contain; touch-action:pan-y; padding:.3rem .75rem .5rem;}
+.mBodyWrap{position:relative; flex:1; min-height:0; display:flex; flex-direction:column;}
+.mBody{flex:1; min-height:0; overflow-y:auto; -webkit-overflow-scrolling:touch; overscroll-behavior:contain; touch-action:pan-y; padding:.3rem .75rem .5rem; scrollbar-width:thin; scrollbar-color:#ffb347 rgba(255,255,255,.08);}
+.mBody::-webkit-scrollbar{width:.42rem;}
+.mBody::-webkit-scrollbar-track{background:rgba(255,255,255,.06); border-radius:.3rem;}
+.mBody::-webkit-scrollbar-thumb{background:rgba(255,180,90,.8); border-radius:.3rem;}
+.mFade{position:absolute; left:0; right:0; bottom:0; height:1.7rem; background:linear-gradient(to top,rgba(26,28,34,.98),rgba(26,28,34,0)); pointer-events:none; opacity:0; transition:opacity .18s; z-index:2;}
+.mScrollHint{position:absolute; left:50%; bottom:.28rem; transform:translateX(-50%); font-size:.62rem; font-weight:900; padding:.14rem .55rem; border-radius:.7rem; background:rgba(255,200,120,.95); color:#2a1608; box-shadow:0 .15rem .5rem rgba(0,0,0,.45); pointer-events:none; opacity:0; transition:opacity .18s; z-index:3; white-space:nowrap;}
+.mBodyWrap.can-down .mFade{opacity:1;}
+.mBodyWrap.can-down .mScrollHint{opacity:1;}
+.buyBtn.no{filter:grayscale(.7) brightness(.7); opacity:.75;}
+.buyBtn.no:active{animation:shake .28s;}
+.buyBtn.shake{animation:shake .28s;}
 .uList{display:flex; flex-direction:column; gap:.4rem;}
 .uRow{display:flex; align-items:center; gap:.55rem; background:rgba(255,255,255,.055); border:1px solid rgba(255,255,255,.10); border-radius:.9rem; padding:.42rem .55rem;}
 .uRow.maxed{background:rgba(120,200,120,.10); border-color:rgba(140,220,140,.3);}
@@ -168,7 +207,7 @@ button:active{filter:brightness(.94);}
 .buyBtn{min-width:5.2rem; min-height:2.4rem; padding:.18rem .45rem; border-radius:.7rem; background:linear-gradient(180deg,#ffd27a,#f2913a); border:1px solid #ffe8bd; box-shadow:0 .14rem 0 rgba(110,55,10,.55); font-size:.7rem; font-weight:900; color:#2a1608; display:flex; flex-direction:column; align-items:center; justify-content:center; line-height:1.18; flex:none;}
 .buyBtn em{font-style:normal; font-size:.8rem;}
 .buyBtn:active{transform:translateY(.1rem); box-shadow:none;}
-.buyBtn.no{filter:grayscale(.7) brightness(.7); opacity:.75;}
+
 .buyBtn.lock{background:rgba(255,255,255,.10); border-color:rgba(255,255,255,.16); color:#ddd4c4; box-shadow:none; font-size:.68rem;}
 .maxedTag{font-size:.74rem; font-weight:900; color:#9be29b; white-space:nowrap; flex:none; padding:0 .4rem;}
 .uNote{font-size:.68rem; font-weight:700; color:#bfb6a6; line-height:1.4; padding:.05rem .25rem .1rem;}
@@ -176,6 +215,7 @@ button:active{filter:brightness(.94);}
 .mBtn{flex:1; min-height:2.65rem; border-radius:.85rem; font-size:.9rem; font-weight:900; color:#ffe8c2; background:rgba(255,255,255,.09); border:1px solid rgba(255,255,255,.14);}
 .mBtn.gold{flex:1.6; background:linear-gradient(180deg,#ffd27a,#f2913a); color:#2a1608; border-color:#ffe8bd; box-shadow:0 .16rem 0 rgba(110,55,10,.55);}
 .mBtn:active{transform:translateY(.1rem);}
+#btnWipe.armed{background:rgba(200,60,45,.28); border-color:rgba(255,120,100,.6); color:#ffc2b4;}
 /* 가이드 힌트 ON/OFF 토글 (잠깐 쉼표·상점) */
 .guideRow{display:flex; align-items:center; gap:.55rem; width:100%; margin-top:.45rem; background:rgba(255,255,255,.055); border:1px solid rgba(255,255,255,.10); border-radius:.9rem; padding:.38rem .55rem; text-align:left;}
 .guideRow .gIco{width:2.2rem; height:2.2rem; border-radius:.65rem; background:radial-gradient(circle at 35% 30%,rgba(255,220,150,.3),rgba(255,160,70,.12)); border:1px solid rgba(255,200,120,.3); display:flex; align-items:center; justify-content:center; font-size:1.1rem; flex:none;}
@@ -229,6 +269,33 @@ button:active{filter:brightness(.94);}
 #memoFoot button:active{transform:translateY(.1rem);}
 #memoFoot button:disabled{opacity:.45;}
 @media (max-height:460px){
+  /* compact 2-column shop: all 5 upgrades + guide toggle fit on 852x393 / 667x375 without clipping */
+  .shopCard{max-height:calc(100vh - .8rem);}
+  .mHead{padding:.3rem .62rem .24rem; gap:.4rem;}
+  .mTitle{font-size:.92rem;}
+  .mCash{font-size:.66rem; padding:.12rem .5rem;}
+  .mCash b{font-size:.8rem;}
+  .xBtn{width:1.85rem; height:1.85rem; font-size:.84rem;}
+  .mBody{padding:.2rem .62rem .28rem;}
+  .uNote{font-size:.58rem; padding:0 .1rem .18rem; line-height:1.32;}
+  .uList{display:grid; grid-template-columns:1fr 1fr; gap:.28rem;}
+  .uRow{padding:.24rem .38rem; gap:.34rem; border-radius:.7rem;}
+  .uRow.maxed{background:rgba(120,200,120,.10);}
+  .uIco{width:1.95rem; height:1.95rem; font-size:1rem; border-radius:.55rem;}
+  .uName{font-size:.72rem; gap:.24rem;}
+  .uLv i{width:.34rem; height:.34rem;}
+  .uDesc{font-size:.55rem; margin-top:.04rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .buyBtn{min-width:4.25rem; min-height:1.95rem; padding:.1rem .3rem; font-size:.58rem; border-radius:.55rem;}
+  .buyBtn em{font-size:.66rem;}
+  .maxedTag{font-size:.64rem; padding:0 .25rem;}
+  .guideRow{margin-top:0; margin-bottom:.24rem; padding:.2rem .42rem; gap:.4rem; border-radius:.7rem;}
+  .guideRow .gIco{width:1.7rem; height:1.7rem; font-size:.9rem; border-radius:.5rem;}
+  .guideRow .gLbl{font-size:.72rem;}
+  .guideRow .gSub{font-size:.52rem;}
+  .guideRow b{font-size:.64rem; min-width:2.1rem; padding:.13rem .25rem;}
+  .sBtns{padding:.3rem .62rem calc(.32rem + env(safe-area-inset-bottom)); gap:.35rem;}
+  .mBtn{min-height:2.05rem; font-size:.76rem; border-radius:.65rem;}
+  #btnWipe.armed{background:rgba(200,60,45,.28); border-color:rgba(255,120,100,.6); color:#ffc2b4;}
   #memoHead{padding:.3rem .6rem .2rem;}
   #memoBody{padding:.22rem .6rem .28rem;}
   #memoText{min-height:2.5rem; padding:.3rem .5rem;}
@@ -265,7 +332,7 @@ body.portrait #rotateOverlay{display:flex;}
 
 <div id="hud">
   <!-- 주문 티켓 -->
-  <div id="orderPill" class="waiting">
+  <div id="orderPill" class="waiting" role="button" tabindex="0" aria-label="주문 레시피 보기" aria-expanded="false">
     <div class="oIco">
       <svg viewBox="0 0 48 48" aria-hidden="true"><rect x="6" y="11" width="36" height="11" rx="4" fill="#e3a354"/><rect x="6" y="29" width="36" height="11" rx="4" fill="#e3a354"/><rect x="9" y="20" width="30" height="12" rx="3" fill="#7fb84a"/><rect x="10" y="18" width="28" height="7" rx="3" fill="#f08f92"/><rect x="10" y="26" width="28" height="6" rx="2" fill="#ffd84a"/><rect x="8" y="13" width="32" height="6" rx="3" fill="#f7dcae"/></svg>
     </div>
@@ -273,7 +340,9 @@ body.portrait #rotateOverlay{display:flex;}
       <div id="orderName">다음 손님 준비 중…</div>
       <div id="orderPat"><span class="patTxt">⏱</span><div id="patBar"><i id="patFill"></i></div></div>
     </div>
+    <span id="orderMore" aria-hidden="true">▾</span>
   </div>
+  <div id="recipePop" class="hidden" role="dialog" aria-label="주문 레시피 체크리스트"></div>
 
   <!-- 상단 오른쪽 -->
   <div id="topR">
@@ -293,7 +362,7 @@ body.portrait #rotateOverlay{display:flex;}
   <div id="ringSlice0" class="cookRing"><i class="crBg"></i><span class="crLbl">굽는 중</span></div>
   <div id="ringSlice1" class="cookRing"><i class="crBg"></i><span class="crLbl">굽는 중</span></div>
   <div id="ringEgg" class="cookRing"><i class="crBg"></i><span class="crLbl">익는 중</span></div>
-  <div id="guideRing" data-label=""></div>
+  <div id="guideRing" data-label=""><span id="guideLbl" class="guideLbl"></span></div>
   <div id="floats"></div>
   <div id="toast"></div>
 
@@ -353,10 +422,14 @@ body.portrait #rotateOverlay{display:flex;}
       <div class="mCash">보유 <b id="shopCash">₩0</b></div>
       <button id="shopClose" class="xBtn" aria-label="닫기">✕</button>
     </div>
-    <div class="mBody">
-      <div class="uNote">주문 성공으로 번 돈으로 철판 화력 · 버터 · 서빙 벨 · 새 메뉴를 업그레이드하세요. 구매 즉시 저장됩니다.</div>
-      <div id="shopList" class="uList"></div>
-      <button id="btnGuide" class="guideRow" aria-pressed="true"><span class="gIco">💡</span><span class="gLbl">가이드 힌트</span><span class="gSub">노란 링 · 도구 반짝임 안내</span><b id="guideState">ON</b></button>
+    <div class="mBodyWrap" id="shopBodyWrap">
+      <div class="mBody" id="shopBody">
+        <button id="btnGuide" class="guideRow" aria-pressed="true"><span class="gIco">💡</span><span class="gLbl">가이드 힌트</span><span class="gSub">노란 링 · 도구 반짝임 안내</span><b id="guideState">ON</b></button>
+        <div class="uNote">주문 성공으로 번 돈으로 철판 화력 · 버터 · 서빙 벨 · 새 메뉴를 업그레이드하세요. 구매 즉시 저장됩니다.</div>
+        <div id="shopList" class="uList"></div>
+      </div>
+      <div class="mFade" aria-hidden="true"></div>
+      <div class="mScrollHint" id="shopScrollHint" aria-hidden="true">↓ 스크롤</div>
     </div>
     <div class="sBtns">
       <button id="btnWipe" class="mBtn">🔄 처음부터</button>
@@ -408,6 +481,6 @@ body.portrait #rotateOverlay{display:flex;}
 </div>
 
 <script src="three.min.js"></script>
-<script src="toast-shop.js?v=20261227c"></script>
+<script src="toast-shop.js?v=20261228a"></script>
 </body>
 </html>

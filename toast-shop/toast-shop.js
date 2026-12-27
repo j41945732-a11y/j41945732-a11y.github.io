@@ -31,6 +31,7 @@
     cheeseTime: 1.05,
     tipGood: 0.10, tipMid: 0.05,
     flyDur: 0.34,
+    burnTime: 20,          // v4: leave food on the griddle this long → burnt warning (dark smoke + tip penalty, no game over)
   };
 
   const STEP_DEF = {
@@ -61,51 +62,71 @@
   };
 
   const UPG = [
-    { key: 'heat',        ico: '🔥', name: '빠른 철판 화력', desc: '굽는 속도 +16%', max: 3, costs: [4000, 9000, 18000], val: lv => lv === 0 ? '기본 화력' : '굽는 속도 +' + (16 * lv) + '%' },
-    { key: 'butter',      ico: '🧈', name: '고급 버터 단가↑', desc: '주문 단가 +₩400', max: 3, costs: [3500, 8000, 16000], val: lv => lv === 0 ? '기본 버터' : '주문 단가 +₩' + (400 * lv) },
-    { key: 'bell',        ico: '🔔', name: '자동 서빙 벨', desc: '손님 인내심 +10초', max: 2, costs: [5000, 12000], val: lv => lv === 0 ? '기본 인내심' : '인내심 +' + (10 * lv) + '초' },
-    { key: 'menuBacon',   ico: '🥓', name: '새 메뉴 · 베이컨 베스트', desc: '햄 두 겹 + 양배추 + 피클 + 치즈 · ₩5,500', max: 1, costs: [12000], val: lv => lv ? '판매 중' : '잠김' },
-    { key: 'menuDouble',  ico: '🧀', name: '새 메뉴 · 더블 치즈 토스트', desc: '치즈 2장 + 계란 + 햄 · ₩5,000', max: 1, costs: [15000], val: lv => lv ? '판매 중' : '잠김' },
+    { key: 'heat',        ico: '🔥', name: '빠른 철판 화력', max: 3, costs: [4000, 9000, 18000],
+      prog: lv => lv <= 0 ? '굽는 속도 기본 → 다음 +16%' : (lv >= 3 ? '굽는 속도 +48% · 최대' : '현재 +' + (16 * lv) + '% → 다음 +' + (16 * (lv + 1)) + '%'),
+      val: lv => lv === 0 ? '기본 화력' : '굽는 속도 +' + (16 * lv) + '%' },
+    { key: 'butter',      ico: '🧈', name: '고급 버터 단가↑', max: 3, costs: [3500, 8000, 16000],
+      prog: lv => lv <= 0 ? '주문 단가 기본 → 다음 +₩400' : (lv >= 3 ? '주문 단가 +₩1,200 · 최대' : '현재 +₩' + (400 * lv).toLocaleString('ko-KR') + ' → 다음 +₩' + (400 * (lv + 1)).toLocaleString('ko-KR')),
+      val: lv => lv === 0 ? '기본 버터' : '주문 단가 +₩' + (400 * lv) },
+    { key: 'bell',        ico: '🔔', name: '자동 서빙 벨', max: 2, costs: [5000, 12000],
+      prog: lv => lv <= 0 ? '인내심 기본 → 다음 +10초' : (lv >= 2 ? '인내심 +20초 · 최대' : '현재 +' + (10 * lv) + '초 → 다음 +' + (10 * (lv + 1)) + '초'),
+      val: lv => lv === 0 ? '기본 인내심' : '인내심 +' + (10 * lv) + '초' },
+    { key: 'menuBacon',   ico: '🥓', name: '새 메뉴 · 베이컨 베스트', max: 1, costs: [12000],
+      prog: lv => lv ? '판매 중 · ₩5,500 · 햄2·양배추·피클·치즈' : '잠김 → 구매 시 판매 시작 · ₩5,500',
+      val: lv => lv ? '판매 중' : '잠김' },
+    { key: 'menuDouble',  ico: '🧀', name: '새 메뉴 · 더블 치즈 토스트', max: 1, costs: [15000],
+      prog: lv => lv ? '판매 중 · ₩5,000 · 치즈2·계란·햄' : '잠김 → 구매 시 판매 시작 · ₩5,000',
+      val: lv => lv ? '판매 중' : '잠김' },
   ];
   const upgOf = k => UPG.find(u => u.key === k);
 
   /* ---------------- state ---------------- */
   function freshSave() {
-    return { v: 1, cash: CFG.startCash, combo: 0, bestCombo: 0, served: 0, missed: 0, totalSales: 0, tips: 0,
+    return { v: 3, cash: CFG.startCash, combo: 0, bestCombo: 0, served: 0, missed: 0, totalSales: 0, tips: 0,
       up: { heat: 0, butter: 0, bell: 0, menuBacon: 0, menuDouble: 0 }, muted: false,
-      tutorialDone: false, guideOn: true };
+      tutorialDone: false, guideOn: true,
+      seenMenus: ['hamcheese', 'hamspecial'] };
   }
   let G = Object.assign(freshSave(), { started: false, paused: false, memoOpen: false, view: 'cook', tool: 'butter', order: null, stepIdx: 0, stepLock: false, menuSeq: [] });
   let SAVE_META = { lastMenu: null, customerIdx: 0 };
   let MEMOS = [];
+  let PENDING_SNAP = null, ORDER_UID = 0;
 
   function loadSave() {
     try {
       const raw = localStorage.getItem(LS_SAVE);
-      if (!raw) return false;
+      if (!raw) { PENDING_SNAP = null; return false; }
       const s = JSON.parse(raw);
       if (!s || typeof s !== 'object') return false;
       const d = freshSave();
       d.cash = Math.max(0, Math.round(+s.cash || 0));
-      d.combo = 0; d.bestCombo = Math.max(0, +s.bestCombo || 0);
+      d.combo = Math.max(0, Math.round(+s.combo || 0));
+      d.bestCombo = Math.max(0, +s.bestCombo || 0, d.combo);
       d.served = Math.max(0, +s.served || 0); d.missed = Math.max(0, +s.missed || 0);
       d.totalSales = Math.max(0, +s.totalSales || 0); d.tips = Math.max(0, +s.tips || 0);
       d.muted = !!s.muted;
       // v2: tutorial hints stop after the first served order. Old saves with served >= 1 migrate to tutorialDone.
       d.tutorialDone = !!s.tutorialDone || d.served >= 1;
       d.guideOn = (typeof s.guideOn === 'boolean') ? s.guideOn : !d.tutorialDone;
+      if (Array.isArray(s.seenMenus)) {
+        const sm = s.seenMenus.filter(function (x) { return typeof x === 'string' && !!MENUS[x]; });
+        if (sm.length) d.seenMenus = sm;
+      }
       for (const u of UPG) d.up[u.key] = clamp(Math.floor(+((s.up || {})[u.key]) || 0), 0, u.max);
+      PENDING_SNAP = (s.pending && typeof s.pending === 'object' && MENUS[s.pending.id]) ? s.pending : null;
       const keepOrder = G.order, keepStarted = G.started, keepTool = G.tool, keepView = G.view, keepMemo = G.memoOpen, keepPaused = G.paused;
       G = Object.assign(d, { started: keepStarted, paused: keepPaused, memoOpen: keepMemo, view: keepView, tool: keepTool, order: keepOrder, stepIdx: G.stepIdx, stepLock: G.stepLock, menuSeq: G.menuSeq || [] });
       return true;
-    } catch (e) { return false; }
+    } catch (e) { PENDING_SNAP = null; return false; }
   }
   function save() {
     try {
       localStorage.setItem(LS_SAVE, JSON.stringify({
-        v: 2, cash: Math.round(G.cash), bestCombo: G.bestCombo, served: G.served, missed: G.missed,
+        v: 3, cash: Math.round(G.cash), combo: G.combo, bestCombo: G.bestCombo, served: G.served, missed: G.missed,
         totalSales: Math.round(G.totalSales), tips: Math.round(G.tips), muted: G.muted, up: G.up,
-        tutorialDone: !!G.tutorialDone, guideOn: !!G.guideOn, savedAt: Date.now()
+        tutorialDone: !!G.tutorialDone, guideOn: !!G.guideOn,
+        seenMenus: Array.isArray(G.seenMenus) ? G.seenMenus.slice() : [],
+        pending: snapshotOrder(), savedAt: Date.now()
       }));
     } catch (e) { }
   }
@@ -148,7 +169,14 @@
   function applyMute() {
     if (master) master.gain.value = G.muted ? 0 : 0.55;
     const b = $('btnSound');
-    if (b) { b.textContent = G.muted ? '🔇' : '🔊'; b.setAttribute('aria-pressed', G.muted ? 'true' : 'false'); }
+    if (b) {
+      b.textContent = G.muted ? '🔇' : '🔊';
+      b.setAttribute('aria-pressed', G.muted ? 'true' : 'false');   // pressed = muted
+      b.classList.toggle('muted', !!G.muted);
+      b.setAttribute('aria-label', G.muted ? '소리 꺼짐 (누르면 켜기)' : '소리 켜짐 (누르면 끄기)');
+      b.title = G.muted ? '소리 꺼짐' : '소리 켜짐';
+      b.dataset.sound = G.muted ? 'off' : 'on';
+    }
   }
   function tone(freq, dur, type, vol, delay, slideTo) {
     if (!AC || G.muted) return;
@@ -629,7 +657,7 @@
   const CUST_SCALE = 1.45;
 
   const V = {
-    items: [], butters: [], steams: [], layers: [], toastGroup: null, halves: [],
+    items: [], butters: [], steams: [], layers: [], toastGroup: null, halves: [], wrapUid: null,
     wrap: null, wrapLayer: null, customers: [], cust: null, custPhase: 'idle', custT: 0,
     guideT: 0, hairRnd: 1, timers: [], flips: [], shakes: [], flyers: [], pans: {}, heldTop: null,
     panMats: {}, tex: {}, plate: null, board: null, customerHit: null,
@@ -717,9 +745,42 @@
     camera.updateProjectionMatrix();
   }
 
+  let glLostAt = 0, glContextLost = false, glLostCount = 0, glRenderErrCount = 0, glFail = false, glTexReuploaded = 0, glLoseExt = null;
+  const glLossTimes = [];
+  function webglAvailable() {
+    if (!window.WebGLRenderingContext && !window.WebGL2RenderingContext) return false;
+    try {
+      const probe = document.createElement('canvas');
+      const ctx = probe.getContext('webgl2') || probe.getContext('webgl') || probe.getContext('experimental-webgl');
+      return !!ctx;
+    } catch (e) { return false; }
+  }
+  function reuploadAllTextures() {
+    const seen = new Set();
+    function markTex(t) { if (!t || seen.has(t)) return; try { t.needsUpdate = true; } catch (e) { } seen.add(t); }
+    function markMat(m) {
+      if (!m) return;
+      if (Array.isArray(m)) { m.forEach(markMat); return; }
+      ['map', 'alphaMap', 'emissiveMap', 'specularMap', 'bumpMap', 'normalMap', 'roughnessMap', 'metalnessMap'].forEach(function (k) { markTex(m[k]); });
+    }
+    try { if (scene) scene.traverse(function (o) { if (o.material) markMat(o.material); }); } catch (e) { }
+    try { if (V.tex) Object.keys(V.tex).forEach(function (k) { markTex(V.tex[k]); }); } catch (e) { }
+    try { if (V.panMats) Object.keys(V.panMats).forEach(function (k) { markMat(V.panMats[k]); }); } catch (e) { }
+    try { if (V.sauce && V.sauce.tex) markTex(V.sauce.tex); } catch (e) { }
+    try { if (SHADOW_MAT) markMat(SHADOW_MAT); } catch (e) { }
+    glTexReuploaded = seen.size;
+    return seen.size;
+  }
+
   function buildWorld() {
     canvas = $('scene');
-    renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, powerPreference: 'high-performance' });
+    glContextLost = false; glFail = false; glRenderErrCount = 0; glLostAt = 0;
+    if (!webglAvailable()) { glFail = true; renderer = null; return false; }
+    try {
+      renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, powerPreference: 'high-performance' });
+    } catch (err) { glFail = true; renderer = null; return false; }
+    // cache the extension BEFORE any loss — getExtension() returns null once the context is lost
+    try { glLoseExt = renderer.getContext().getExtension('WEBGL_lose_context') || null; } catch (e0) { glLoseExt = null; }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(window.innerWidth, window.innerHeight, false);
     renderer.outputEncoding = THREE.sRGBEncoding;
@@ -731,21 +792,51 @@
 
     canvas.addEventListener('webglcontextlost', function (e) {
       e.preventDefault();
-      try { save(); } catch (e2) { }
-      try { showToast('화면을 다시 불러오는 중이에요…'); } catch (e2) { }
-      const now = Date.now();
-      if (now - glLostAt < 3000) return;
-      glLostAt = now;
+      glContextLost = true; glLostCount++;
+      const nowL = Date.now();
+      try { save(); } catch (e2) { }   // synchronous snapshot: cash/combo/upgrades + current order & cooking state
+      try { showToast('화면 연결이 잠깐 끊겼어요 — 조리 상태는 저장했고 자동 복구 중이에요', 2200); } catch (e2) { }
+      glLostAt = nowL;
+      // flapping detection: 3 losses within 2.5s → skip restore hammering, go straight to one guarded reload to a fresh context
+      glLossTimes.push(nowL);
+      while (glLossTimes.length && nowL - glLossTimes[0] > 2500) glLossTimes.shift();
+      if (glLossTimes.length >= 3) {
+        setTimeout(function () { glTryRecoverReload(); }, 250);
+        return;
+      }
+      // 1) in-place recovery: ask the browser/extension to restore the same context
       setTimeout(function () {
-        try { if (renderer && renderer.getContext().isContextLost()) glTryRecoverReload(); } catch (e3) { }
-      }, 1500);
+        try {
+          if (!renderer) return;
+          const ctx = renderer.getContext();
+          if (ctx && ctx.isContextLost && ctx.isContextLost()) {
+            if (glLoseExt && glLoseExt.restoreContext) glLoseExt.restoreContext();
+          }
+        } catch (e3) { }
+      }, 350);
+      // 2) only if still lost after ~1.6s: one guarded reload (8s guard), then resume from the saved snapshot
+      setTimeout(function () {
+        try {
+          if (!renderer) return;
+          const ctx = renderer.getContext();
+          if (ctx && ctx.isContextLost && ctx.isContextLost()) glTryRecoverReload();
+        } catch (e3) { }
+      }, 1650);
     }, false);
     canvas.addEventListener('webglcontextrestored', function () {
-      try { save(); } catch (e2) { }
-      const now = Date.now();
-      if (now - glLostAt < 3000) return;
-      glLostAt = now;
-      setTimeout(function () { glTryRecoverReload(); }, 350);
+      glContextLost = false; glRenderErrCount = 0;
+      try {
+        // Three r149 rebuilds its GL state here; force every CanvasTexture / dynamic texture back up
+        reuploadAllTextures();
+        if (renderer && renderer.shadowMap) renderer.shadowMap.needsUpdate = true;
+        // draw on the next animation frame (avoid a heavy upload spike inside the restore event itself)
+        requestAnimationFrame(function () { try { if (renderer && scene && camera && !glContextLost) renderer.render(scene, camera); } catch (e) { } });
+        save();
+        try { sessionStorage.removeItem('toast_shop_gl_reload'); } catch (e4) { }
+        showToast('화면이 복구됐어요! 조리하던 그대로 이어가세요', 1800);
+      } catch (e2) {
+        glTryRecoverReload();
+      }
     }, false);
 
     scene = new THREE.Scene();
@@ -784,17 +875,24 @@
     buildSteamPool();
 
     setCameraView();
+    return true;
   }
 
-  let glLostAt = 0;
   function glTryRecoverReload() {
     try {
       const k = 'toast_shop_gl_reload';
       const last = +(sessionStorage.getItem(k) || 0);
-      if (Date.now() - last < 8000) return;
-      sessionStorage.setItem(k, String(Date.now()));
+      const now = Date.now();
+      if (now - last < 8000) {
+        try { showToast('화면 복구에 실패했어요. 잠시 후 다시 열어 주세요', 2200); } catch (e0) { }
+        return false;
+      }
+      try { save(); } catch (e1) { }
+      sessionStorage.setItem(k, String(now));
+      sessionStorage.setItem('toast_shop_gl_resume', '1');
       location.reload();
-    } catch (e) { }
+      return true;
+    } catch (e) { return false; }
   }
 
   /* ---------------- room shell ---------------- */
@@ -1318,11 +1416,12 @@
       V.steams.push({ sp: sp, alive: false, t: 0, dur: 1, x: 0, y: 0, z: 0, vy: 0.3, sx: 0.24 });
     }
   }
-  function puffSteam(x, y, z, big) {
+  function puffSteam(x, y, z, big, tint) {
     for (const s of V.steams) {
       if (s.alive) continue;
       s.alive = true; s.t = 0; s.dur = rnd(0.9, 1.5); s.x = x + rnd(-0.06, 0.06); s.y = y; s.z = z + rnd(-0.04, 0.04);
       s.vy = rnd(0.28, 0.45); s.sx = big ? rnd(0.26, 0.36) : rnd(0.15, 0.22); s.sp.position.set(s.x, s.y, s.z); s.sp.visible = true;
+      try { s.sp.material.color.setHex(tint || 0xffffff); } catch (e) { }
       return;
     }
   }
@@ -1399,7 +1498,7 @@
     const crumb = M(0xf8ecd4, { map: V.tex.crumb });
     const crust = M(0xdfa55c);
     const mesh = makeBreadMesh(0.36, 0.046, crumb, crust); mesh.position.y = (ITEM_BASE_Y - TOP_Y) + 0.023; grp.add(mesh);   // bottom face = ITEM_BASE_Y (+0.010)
-    const it = { type: 'bread', group: grp, mesh: mesh, crumb: crumb, crust: crust, state: 'cooking', prog: 0, flipped: false, sizzling: false, landed: false, sent: false, slotKey: slotKey, ringEl: slotKey === 'breadA' ? $('ringSlice0') : $('ringSlice1'), steamT: 0.2, seed: rnd(0, 9) };
+    const it = { type: 'bread', group: grp, mesh: mesh, crumb: crumb, crust: crust, state: 'cooking', prog: 0, flipped: false, sizzling: false, landed: false, sent: false, slotKey: slotKey, ringEl: slotKey === 'breadA' ? $('ringSlice0') : $('ringSlice1'), steamT: 0.2, seed: rnd(0, 9), age: 0, burnt: false };
     mesh.userData.item = it;
     V.items.push(it);
     contactShadow(it, 0.215, 0.205);
@@ -1412,6 +1511,23 @@
     const m = smooth(clamp((it.prog - 0.04) / 0.70, 0, 1));
     it.crumb.color.copy(COL_CREAM).lerp(COL_GOLD, m);
     it.crust.color.copy(COL_CRUST_A).lerp(COL_CRUST_B, m);
+    if (it.burnt) { it.crumb.color.multiplyScalar(0.42); it.crust.color.multiplyScalar(0.42); }
+  }
+  function markBurnt(it) {
+    if (!it || it.burnt) return;
+    it.burnt = true;
+    if (G.order && !G.order.served && !G.order.failed) {
+      G.order.burnt = true;
+      G.order.burntCount = (G.order.burntCount || 0) + 1;
+    }
+    if (it.type === 'ham') it.mat.color.setHex(0x6a5144);
+    if (it.type === 'cheese') it.mat.color.multiplyScalar(0.42);
+    if (it.type === 'egg') it.eggTop.color.setRGB(0.46, 0.4, 0.3);
+    if (it.type === 'bread') applyBreadColor(it);
+    sfx('deny');
+    floatWorld('탄 냄새…!', it.group.position.x, TOP_Y + 0.24, it.group.position.z, 'bad');
+    showToast('🔥 철판 위 재료가 탔어요! 너무 오래 두면 팁이 줄어요', 1900);
+    refreshSuggested(); updateHUD(true);
   }
   function flipSlice(it) {
     if (it.state !== 'cooking' || it.flipped || !it.landed) return false;
@@ -1485,7 +1601,7 @@
     const fill = new THREE.Mesh(new THREE.BoxGeometry(0.365, 0.042, 0.365), [eggSide, eggSide, eggTop, eggTop, eggSide, eggSide]);
     fill.position.y = 0.021 + EGG_FILL_OFFSET; fill.castShadow = true; fill.scale.set(0.5, 1, 0.5);   // bottom face = ring base + 0.003
     grp.add(fill);
-    const it = { type: 'egg', group: grp, ring: ring, fill: fill, eggTop: eggTop, eggSide: eggSide, state: 'pouring', t: 0, prog: 0, prog2: 0, flipT: 0, sizzling: false, landed: false, sent: false, ringEl: $('ringEgg'), steamT: 0.1, seed: rnd(0, 9) };
+    const it = { type: 'egg', group: grp, ring: ring, fill: fill, eggTop: eggTop, eggSide: eggSide, state: 'pouring', t: 0, prog: 0, prog2: 0, flipT: 0, sizzling: false, landed: false, sent: false, ringEl: $('ringEgg'), steamT: 0.1, seed: rnd(0, 9), age: 0, burnt: false };
     fill.userData.item = it; ring.userData.item = it;
     // give ring children the item link for taps
     ring.traverse(x => { x.userData.item = it; });
@@ -1506,7 +1622,7 @@
     const grp = new THREE.Group(); scene.add(grp);
     const mat = M(0xffffff, { map: V.tex.ham, emissive: 0x2a0e0e, ei: 0.3 });
     const mesh = box(0.37, 0.026, 0.29, mat, 0, (ITEM_BASE_Y - TOP_Y) + 0.013, 0, grp, true, false);   // bottom face = ITEM_BASE_Y (+0.010)
-    const it = { type: 'ham', group: grp, mesh: mesh, mat: mat, state: 'cooking', prog: 0, flipped: false, sizzling: false, landed: false, sent: false, slotKey: slotKey, steamT: 0.15, seed: rnd(0, 9) };
+    const it = { type: 'ham', group: grp, mesh: mesh, mat: mat, state: 'cooking', prog: 0, flipped: false, sizzling: false, landed: false, sent: false, slotKey: slotKey, steamT: 0.15, seed: rnd(0, 9), age: 0, burnt: false };
     mesh.userData.item = it;
     V.items.push(it);
     contactShadow(it, 0.21, 0.165);
@@ -1521,7 +1637,7 @@
     const grp = new THREE.Group(); scene.add(grp);
     const mat = M(0xf8c545, { emissive: 0x4a3208, ei: 0.5 });
     const mesh = box(0.34, 0.022, 0.34, mat, 0, (ITEM_BASE_Y - TOP_Y) + 0.011, 0, grp, true, false);   // bottom face = ITEM_BASE_Y (+0.010)
-    const it = { type: 'cheese', group: grp, mesh: mesh, mat: mat, state: 'cooking', prog: 0, sizzling: false, landed: false, sent: false, slotKey: slotKey, steamT: 0.2, seed: rnd(0, 9) };
+    const it = { type: 'cheese', group: grp, mesh: mesh, mat: mat, state: 'cooking', prog: 0, sizzling: false, landed: false, sent: false, slotKey: slotKey, steamT: 0.2, seed: rnd(0, 9), age: 0, burnt: false };
     mesh.userData.item = it;
     V.items.push(it);
     contactShadow(it, 0.19, 0.19);
@@ -1552,6 +1668,12 @@
   function updateItems(dt) {
     for (const it of V.items) {
       if (!it.landed && !(it.type === 'egg' && it.state === 'pouring')) continue;
+      // v4 burn timer: food left sitting on the griddle > 20s chars (dark smoke, small tip penalty, never game over)
+      const onSteel = it.landed && !it.sent && it.state !== 'flipping' && !(it.type === 'egg' && it.state === 'pouring');
+      if (onSteel) {
+        it.age = (it.age || 0) + dt;
+        if (!it.burnt && it.age >= CFG.burnTime) markBurnt(it);
+      }
       if (it.type === 'bread') {
         if (it.state === 'cooking') {
           it.prog = Math.min(1, it.prog + dt * heatMul() / CFG.breadTime);
@@ -1572,6 +1694,7 @@
         } else if (it.state === 'cooking') {
           it.fill.scale.set(1, 1, 1);
           it.prog = Math.min(1, it.prog + dt * heatMul() / CFG.eggSetTime);
+          if (it.burnt) it.eggTop.color.setRGB(0.46, 0.4, 0.3);
         } else if (it.state === 'flipping') {
           it.flipT += dt; const k = clamp(it.flipT / 0.34, 0, 1), s = smooth(k);
           it.fill.rotation.x = Math.PI * s;
@@ -1583,6 +1706,7 @@
           it.prog2 = Math.min(1, it.prog2 + dt * heatMul() / CFG.eggSide2Time);
           const m = smooth(it.prog2);
           it.eggTop.color.setRGB(1, 1 - 0.06 * m, 1 - 0.16 * m);
+          if (it.burnt) it.eggTop.color.multiplyScalar(0.46);
           if (it.prog2 >= 1) sendEggToBoard(it);
         }
       } else if (it.type === 'ham') {
@@ -1599,6 +1723,7 @@
           it.mesh.scale.y = sy; it.mesh.position.y = (ITEM_BASE_Y - TOP_Y) + 0.011 * sy;   // melting cheese keeps bottom at ITEM_BASE_Y
           it.mesh.rotation.z = Math.sin(T * 5 + it.seed) * 0.03 * m;
           it.mat.color.copy(COL_CHEESE_A).lerp(COL_CHEESE_B, m);
+          if (it.burnt) it.mat.color.multiplyScalar(0.42);
           if (it.prog >= 1) sendToppingToBoard(it);
         }
       }
@@ -1606,9 +1731,9 @@
       if (it.sizzling) {
         it.steamT -= dt;
         if (it.steamT <= 0) {
-          it.steamT = rnd(0.2, 0.38);
+          it.steamT = it.burnt ? rnd(0.13, 0.22) : rnd(0.2, 0.38);
           const p = it.group.position;
-          puffSteam(p.x + rnd(-0.1, 0.1), p.y + 0.1, p.z + rnd(-0.08, 0.08), it.type === 'egg');
+          puffSteam(p.x + rnd(-0.1, 0.1), p.y + 0.1, p.z + rnd(-0.08, 0.08), it.type === 'egg', it.burnt ? 0x3a3a3a : 0xffffff);
         }
       }
     }
@@ -1720,6 +1845,7 @@
   }
   function makePickleLayer() {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.21), MB(0xffffff, { map: picklePairTex(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+    m.userData.ownTex = m.material.map;
     m.rotation.x = -Math.PI / 2; m.rotation.z = rnd(-0.15, 0.15); return m;
   }
 
@@ -1766,6 +1892,12 @@
     V.topDrop = { mesh: mesh, t: 0, dur: 0.32, from: new THREE.Vector3(0.45, 0.18, 0.10) };
     layoutBoard();
     sfx('breadDrop');
+    // v4 (B-5): sauce is done as soon as the top bread drops — switch to the knife right away, no dead window
+    if (G.order && !G.order.served && !G.order.failed) {
+      G.order.flags.sauceDone = true;
+      if (missingRequired().length === 0 && !G.order.flags.cut && !G.order.flags.cutStarted) selectTool('knife');
+      refreshSuggested(); updateHUD(true);
+    }
   }
   function updateTopDrop(dt) {
     const td = V.topDrop; if (!td) return;
@@ -1776,9 +1908,29 @@
       td.mesh.position.set(0, ty, 0); V.topDrop = null;
       if (G.order && !G.order.served && !G.order.failed) {
         G.order.flags.sauceDone = true;
-        if (missingRequired().length === 0 && !G.order.flags.cut) selectTool('knife');
+        if (missingRequired().length === 0 && !G.order.flags.cut && !G.order.flags.cutStarted) selectTool('knife');
         refreshSuggested(); updateHUD(true);
       }
+    }
+  }
+  function finishTopDropInstant() {
+    const td = V.topDrop; if (!td) return;
+    const L = V.layers.find(l => l.mesh === td.mesh); const ty = L ? L.ty : 0.1;
+    td.mesh.position.set(0, ty, 0); V.topDrop = null;
+    if (G.order && !G.order.served && !G.order.failed) G.order.flags.sauceDone = true;
+    layoutBoard();
+  }
+  function finishSauceNow() {
+    const S = V.sauce;
+    if (S && !S.done) {
+      S.t = S.dur; drawSauceProgress(S, 1); S.tex.needsUpdate = true; S.done = true;
+      if (!V.layers.some(function (l) { return l.type === 'topBread'; })) addTopBread();
+    }
+    finishTopDropInstant();
+    if (G.order && !G.order.served && !G.order.failed) {
+      G.order.flags.sauceDone = true;
+      if (missingRequired().length === 0 && !G.order.flags.cut && !G.order.flags.cutStarted) selectTool('knife');
+      refreshSuggested(); updateHUD(true);
     }
   }
 
@@ -1865,6 +2017,10 @@
   function hasBreadBase() { return V.layers.some(function (l) { return l.type === 'breadBottom'; }); }
   function layerCount(type) { return V.layers.filter(function (l) { return l.type === type; }).length; }
 
+  function guidesActive() {
+    return !!G.guideOn || !!(G.order && G.order.newGuide && !G.order.served && !G.order.failed);
+  }
+
   /* What the customer's order still needs before it can be sliced/wrapped/served. Butter is optional. */
   function missingRequired() {
     const miss = [];
@@ -1876,7 +2032,7 @@
     if (orderNeed('cheese') > 0 && layerCount('cheese') < orderNeed('cheese')) miss.push('치즈');
     if (orderNeed('cabbage') > 0 && layerCount('cabbage') < orderNeed('cabbage')) miss.push('양배추');
     if (orderNeed('pickle') > 0 && layerCount('pickle') < orderNeed('pickle')) miss.push('피클');
-    if (orderNeed('sauce') > 0 && !(flagOf('sauceDone') && layerCount('topBread') > 0 && !V.topDrop)) miss.push('달콤 소스');
+    if (orderNeed('sauce') > 0 && !(flagOf('sauceDone') && layerCount('topBread') > 0)) miss.push('달콤 소스');
     return miss;
   }
 
@@ -1898,7 +2054,7 @@
       case 'cheese': return placedOf('cheese') > ord;
       case 'cabbage': return placedOf('cabbage') > ord;
       case 'pickle': return placedOf('pickle') > ord;
-      case 'sauce': return flagOf('sauceDone') && !V.topDrop;
+      case 'sauce': return flagOf('sauceDone') && layerCount('topBread') > 0;
       case 'cut': return flagOf('cut');
       case 'wrap': return flagOf('wrap');
       case 'serve': return !!G.order.served;
@@ -1912,7 +2068,7 @@
     G.stepIdx = G.order.idx;
     if (moved) {
       const st = curStep();
-      if (G.guideOn && st && st.tool && st.tool !== 'none') selectTool(st.tool);
+      if (guidesActive() && st && st.tool && st.tool !== 'none') selectTool(st.tool);
       updateHUD(true);
     }
   }
@@ -1932,7 +2088,8 @@
     if (!G.order) return;
     if (flagOf('butter')) { hint('버터는 이미 녹았어요'); return; }
     selectTool('butter'); sfx('butter');
-    const spots = [[-1.08, 0.42], [-0.32, 0.44], [0.40, 0.44]];
+    // v4: butter only on the two griddle zones actually used by the recipe (bread zone + egg zone) — no unused 3rd blob
+    const spots = [[-1.06, 0.41], [-0.30, 0.42]];
     for (let i = 0; i < spots.length; i++) { spawnButter(spots[i], i); puffSteam(spots[i][0], TOP_Y + 0.06, spots[i][1], false); }
     floatWorld('치이익~', -0.5, TOP_Y + 0.14, 0.45, 'sfx');
     G.order.flags.butter = true;
@@ -2029,10 +2186,21 @@
   }
   function doSauceAction() {
     if (!G.order) return;
+    if (flagOf('cut') || flagOf('cutStarted')) {
+      if (flagOf('cut')) doWrapAction(); else hint('이미 자르는 중이에요');
+      return;
+    }
+    const already = flagOf('sauce') || flagOf('sauceDone') || V.layers.some(function (l) { return l.type === 'sauce'; }) || !!V.sauce;
+    if (already) {
+      // v4 (B-5): no dead "소스는 이미 뿌렸어요" window — finish the pour/drop instantly and chain into the next step
+      finishSauceNow();
+      const miss = missingRequired();
+      if (!miss.length) { doCutActionStart(); return; }
+      hint('빠진 재료: ' + miss.join(', '));
+      return;
+    }
     if (orderNeed('sauce') <= 0) { hint('이 주문에는 소스가 없어요'); return; }
-    if (flagOf('sauce') || flagOf('sauceDone') || V.layers.some(function (l) { return l.type === 'sauce'; })) { hint('소스는 이미 뿌렸어요'); return; }
     if (!hasBreadBase()) { hint('먼저 식빵을 접시에 올려야 소스를 뿌려요'); return; }
-    if (flagOf('cutStarted') || flagOf('cut')) { hint('이미 자를 준비 중이에요'); return; }
     G.order.flags.sauce = true;
     selectTool('sauce'); sfx('sauce');
     floatWorld('달콤 소스 쭉-', BOARD.x, BOARD.y + 0.3, BOARD.z, 'sfx');
@@ -2047,8 +2215,11 @@
   function doCutActionStart() {
     if (!G.order) return;
     if (flagOf('cut') || flagOf('cutStarted')) { hint('이미 잘랐어요'); return; }
+    // v4 (B-5): if sauce / top-bread drop is still animating, snap it to done so an immediate knife tap works
+    if (V.sauce && !V.sauce.done) finishSauceNow();
+    if (V.topDrop) finishTopDropInstant();
     const miss = missingRequired();
-    if (miss.length) { sfx('deny'); hint('아직 빠진 재료가 있어요: ' + miss.join(', ')); return; }
+    if (miss.length) { sfx('deny'); hint('빠진 재료: ' + miss.join(', ')); return; }
     G.order.flags.cutStarted = true;
     selectTool('knife'); sfx('cut');
     floatWorld('슥-', BOARD.x, BOARD.y + 0.3, BOARD.z, 'sfx');
@@ -2056,22 +2227,40 @@
   }
   function doWrapAction() {
     if (!G.order) return;
-    if (flagOf('wrap') || flagOf('wrapStarted') || V.wrapAnim) { hint('이미 포장했어요'); return; }
+    if (flagOf('wrapStarted')) {
+      if (V.wrapAnim) hint('포장 중이에요! 바로 서빙할 수 있어요');
+      else if (V.wrap.visible) hint('이미 포장했어요 — 바로 서빙해요');
+      return;
+    }
+    const miss = missingRequired();
+    if (miss.length) { sfx('deny'); hint('빠진 재료: ' + miss.join(', ')); return; }
     if (!flagOf('cut')) { hint('먼저 칼로 반으로 잘라요'); return; }
     G.order.flags.wrapStarted = true;
+    G.order.flags.wrap = true;      // v4 (B-3): toast says "예쁘게 포장 완료!" now, so serving must work from this instant
+    V.wrapUid = G.order.uid;
     selectTool('wrap'); sfx('wrap');
-    for (const h of V.halves) scene.remove(h.g);
+    for (const h of V.halves) { scene.remove(h.g); disposeObject3D(h.g, false); }
     V.halves = []; V.toastGroup.visible = false;
     floatWorld('예쁘게 포장 완료!', BOARD.x, BOARD.y + 0.34, BOARD.z, 'sfx');
     V.wrap.position.set(BOARD.x, BOARD_TOP_Y + BOARD_LAYER_GAP, BOARD.z);
     V.wrap.visible = true; V.wrap.scale.setScalar(0.42); V.wrap.rotation.set(0, -0.6, 0);
     V.wrapAnim = { t: 0, dur: 0.42 };
+    refreshSuggested(); updateHUD(true);
+  }
+  function finishWrapInstant() {
+    const W = V.wrapAnim; if (!W) return;
+    V.wrapAnim = null;
+    V.wrap.scale.setScalar(1); V.wrap.rotation.set(0, 0.04, 0); V.wrapHit.visible = true;
+    if (G.order && !G.order.served && !G.order.failed) G.order.flags.wrap = true;
+    refreshSuggested(); updateHUD(true);
   }
   function doServeAction() {
-    if (!G.order) return;
+    if (!G.order || G.order.served || G.order.failed) return;
     if (flagOf('serve')) return;
-    if (V.wrapAnim) { hint('포장하는 중이에요!'); return; }
+    if (V.wrapAnim) finishWrapInstant();   // v4 (B-3): accept the serve tap immediately while the wrap pop is still animating
     if (!flagOf('wrap') || !V.wrap.visible) { hint('먼저 포장지로 싸요'); return; }
+    // v4 (B-2): only the wrapped toast made for the customer currently at the window can be served
+    if (V.wrapUid !== G.order.uid) { hint('이전 손님의 토스트예요 — 새 주문을 만들어 주세요'); return; }
     G.order.flags.serve = true;
     G.order.idx = G.order.steps.length; G.stepIdx = G.order.idx;
     sfx('serve');
@@ -2081,7 +2270,7 @@
     fly(wrapped, new THREE.Vector3(BOARD.x, BOARD_TOP_Y + BOARD_LAYER_GAP, BOARD.z), new THREE.Vector3(CUST_BASE.x + 0.12, 1.36, -1.42), 0.5, 0.36, {
       spinY: 0.45,
       onDone: function () {
-        wrapped.visible = false; V.wrapHit.visible = false;
+        wrapped.visible = false; V.wrapHit.visible = false; V.wrapUid = null;
         serveReward();
         if (V.cust) { setFace('happy'); V.custPhase = 'happy'; V.custT = 0; heartsAt(); }
         after(1.95, function () { if (V.cust) { V.custPhase = 'leave'; V.custT = 0; } });
@@ -2093,7 +2282,7 @@
 
   /* ---------------- tap handling ---------------- */
   function handleTap(cx, cy) {
-    if (!G.started || G.paused || G.memoOpen) return;
+    if (!G.started || G.paused || G.memoOpen || !camera) return;
     _ndc.x = (cx / window.innerWidth) * 2 - 1;
     _ndc.y = -(cy / window.innerHeight) * 2 + 1;
     raycaster.setFromCamera(_ndc, camera);
@@ -2131,9 +2320,9 @@
 
     // item under the finger → flip bread / egg / ham independently at any time with the spatula
     if (item) {
-      if (item.type === 'bread') { flipSlice(item); return; }
+      if (item.type === 'bread') { if (!flipSlice(item)) hint(item.flipped ? '이미 뒤집었어요! 뒷면을 굽는 중이에요' : '아직 뒤집을 수 없어요'); return; }
       if (item.type === 'egg') { flipEgg(item); return; }
-      if (item.type === 'ham') { if (!flipHam(item) && item.state === 'cooking') hint('햄은 아직 뒤집을 수 없어요'); return; }
+      if (item.type === 'ham') { if (!flipHam(item) && item.state === 'cooking') hint(item.flipped ? '이미 뒤집었어요!' : '햄은 아직 뒤집을 수 없어요'); return; }
       if (item.type === 'cheese') { hint('치즈는 철판에서 알아서 녹아요'); return; }
     }
 
@@ -2152,7 +2341,7 @@
         if (!any) hint('뒤집을 재료가 아직 없어요');
         return;
       }
-      hint('철판에는 버터·계란국자·뒤집개를 써요');
+      hint('철판에서는 버터·계란국자·뒤집개 도구를 선택해 주세요');
       return;
     }
 
@@ -2160,33 +2349,65 @@
     if (has('board')) {
       if (V.wrap.visible) { doServeAction(); return; }
       if (flagOf('cut') || flagOf('cutStarted') || V.halves.length) {
-        if (flagOf('cut')) doWrapAction(); else hint('자르는 중이에요');
+        if (flagOf('cut')) {
+          if (G.tool === 'wrap' || G.tool === 'knife') doWrapAction();
+          else hint('포장지 도구를 선택해 주세요');
+        } else hint('자르는 중이에요');
+        return;
+      }
+      if (!hasBreadBase()) {
+        if (G.tool === 'knife' || G.tool === 'wrap') hint('빠진 재료: ' + missingRequired().join(', '));
+        else if (G.tool === 'sauce') hint('먼저 식빵을 접시에 올려야 소스를 뿌려요');
+        else hint('먼저 식빵을 통에서 꺼내 접시에 올려 주세요');
         return;
       }
       if (G.tool === 'sauce') { doSauceAction(); return; }
       if (G.tool === 'knife') { doCutActionStart(); return; }
-      if (G.tool === 'wrap') { hint('먼저 칼로 반으로 잘라요'); return; }
-      if ((G.tool === 'spatula' || G.tool === 'egg' || G.tool === 'butter') && !flagOf('sauce') && hasBreadBase()) { doSauceAction(); return; }
-      hint('도크에서 소스통이나 칼을 골라 접시를 눌러요');
+      if (G.tool === 'wrap') { doWrapAction(); return; }
+      const needSauce = orderNeed('sauce') > 0 && !(flagOf('sauce') || flagOf('sauceDone')) && !V.layers.some(function (l) { return l.type === 'sauce'; });
+      hint(needSauce ? '소스통 도구를 선택해 주세요' : '칼 도구를 선택해 주세요');
       return;
     }
   }
 
   /* ---------------- orders ---------------- */
+  function disposeObject3D(obj, ownTexOnly) {
+    if (!obj) return;
+    obj.traverse(function (o) {
+      if (o.geometry) { try { o.geometry.dispose(); } catch (e) { } }
+      if (o.material) {
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        mats.forEach(function (m) {
+          if (!m) return;
+          try { if (ownTexOnly && o.userData && o.userData.ownTex && o.userData.ownTex === m.map) m.map.dispose(); } catch (e) { }
+          try { m.dispose(); } catch (e) { }
+        });
+      }
+    });
+  }
   function clearGriddle() {
-    for (const it of V.items) { scene.remove(it.group); if (it.shadow) scene.remove(it.shadow); if (it.ringEl) it.ringEl.style.display = 'none'; }
-    for (const f of V.flyers) { if (f.obj && f.obj !== V.wrap && f.obj.userData && f.obj.userData.ghost) scene.remove(f.obj); }
+    for (const it of V.items) {
+      scene.remove(it.group); disposeObject3D(it.group, false);
+      if (it.shadow) { scene.remove(it.shadow); try { it.shadow.geometry.dispose(); } catch (e) { } }
+      if (it.ringEl) it.ringEl.style.display = 'none';
+    }
+    for (const f of V.flyers) { if (f.obj && f.obj !== V.wrap && f.obj.userData && f.obj.userData.ghost) { scene.remove(f.obj); disposeObject3D(f.obj, true); } }
     V.flyers = []; V.flips = []; V.shakes = []; V.items = [];
     V._shadowSeq = 0;
-    for (const b of V.butters) scene.remove(b.g);
+    for (const b of V.butters) { scene.remove(b.g); disposeObject3D(b.g, false); }
     V.butters = [];
   }
   function clearBoard() {
-    while (V.toastGroup.children.length) V.toastGroup.remove(V.toastGroup.children[0]);
+    while (V.toastGroup.children.length) { const ch = V.toastGroup.children[0]; V.toastGroup.remove(ch); disposeObject3D(ch, true); }
     V.toastGroup.visible = true;
-    for (const h of V.halves) scene.remove(h.g);
+    for (const h of V.halves) { scene.remove(h.g); disposeObject3D(h.g, true); }
     V.halves = []; V.layers = [];
     V.wrap.visible = false; V.wrapHit.visible = false; V.wrap.scale.setScalar(1); V.wrap.rotation.set(0, 0, 0);
+    V.wrapUid = null;
+    if (V.sauce) {
+      try { if (V.sauce.tex) V.sauce.tex.dispose(); } catch (e) { }
+      try { if (V.sauce.mesh) { V.sauce.mesh.geometry.dispose(); (Array.isArray(V.sauce.mesh.material) ? V.sauce.mesh.material : [V.sauce.mesh.material]).forEach(function (m) { if (m) m.dispose(); }); } } catch (e) { }
+    }
     V.sauce = null; V.topDrop = null; V.wrapAnim = null; V.heldTop = null;
   }
   function startOrder(forceMenuId) {
@@ -2207,7 +2428,18 @@
     const need = { butter: occ.butter || 0, bread: occ.bread || 0, egg: occ.egg || 0, ham: occ.ham || 0, cheese: occ.cheese || 0, cabbage: occ.cabbage || 0, pickle: occ.pickle || 0, sauce: occ.sauce || 0, cut: occ.cut || 0, wrap: occ.wrap || 0, serve: occ.serve || 0 };
     const placed = { bread: 0, egg: 0, ham: 0, cheese: 0, cabbage: 0, pickle: 0 };
     const flags = { butter: false, sauce: false, sauceDone: false, cutStarted: false, cut: false, wrapStarted: false, wrap: false, serve: false };
-    G.order = { menu: menu, steps: steps, idx: 0, patience: maxPatience(), maxPatience: maxPatience(), served: false, failed: false, need: need, placed: placed, flags: flags };
+    // v4: first appearance of a newly unlocked recipe → one-time guide for that recipe only
+    let newGuide = false;
+    if (!Array.isArray(G.seenMenus)) G.seenMenus = ['hamcheese', 'hamspecial'];
+    if (G.seenMenus.indexOf(menu.id) < 0) {
+      G.seenMenus.push(menu.id);
+      newGuide = true;
+      save();
+      if (G.started && !G.paused) showToast('✨ 새 메뉴 「' + menu.name + '」 첫 등장! 이번 주문만 가이드로 순서를 보여드려요', 2400);
+    }
+    V.wrapUid = null;
+    PENDING_SNAP = null;
+    G.order = { uid: ++ORDER_UID, menu: menu, steps: steps, idx: 0, patience: maxPatience(), maxPatience: maxPatience(), served: false, failed: false, need: need, placed: placed, flags: flags, burnt: false, burntCount: 0, newGuide: newGuide, restored: false };
     G.stepIdx = 0;
     G.custIdx = (G.custIdx == null) ? 0 : (G.custIdx + 1) % V.customers.length;
     V.customers.forEach(function (c, i) {
@@ -2226,20 +2458,190 @@
     G.tool = 'butter'; selectTool('butter');
     onStepEnter();
     pulseEl('orderPill', 'pop');
+    closeRecipe();
     updateHUD(true);
+    save();
   }
+
+  /* v4: order & cooking snapshot for WebGL context-loss recovery / reload resume */
+  function snapshotOrder() {
+    if (!G.order || G.order.served || G.order.failed || G.order.flags.serve) return null;
+    try {
+      return {
+        id: G.order.menu.id,
+        patience: Math.max(1, Math.round(G.order.patience * 10) / 10),
+        idx: G.order.idx,
+        placed: Object.assign({}, G.order.placed),
+        flags: Object.assign({}, G.order.flags),
+        burnt: !!G.order.burnt,
+        custIdx: (G.custIdx == null ? 0 : G.custIdx),
+        items: V.items.filter(function (it) { return !it.sent; }).map(function (it) {
+          return { type: it.type, slotKey: it.slotKey || null, prog: Math.round(it.prog * 1000) / 1000, prog2: Math.round((it.prog2 || 0) * 1000) / 1000,
+            flipped: !!it.flipped, state: it.state, age: Math.round((it.age || 0) * 100) / 100, burnt: !!it.burnt };
+        }),
+        layers: V.layers.map(function (l) { return l.type; }),
+        cut: !!flagOf('cut'),
+        wrapped: !!(V.wrap.visible && V.wrapUid === G.order.uid && !V.wrapAnim),
+        wrapAnim: !!(V.wrap.visible && V.wrapUid === G.order.uid && V.wrapAnim),
+        saucePartial: (V.sauce && !V.sauce.done) ? clamp(V.sauce.t / V.sauce.dur, 0, 1) : null,
+        savedAt: Date.now()
+      };
+    } catch (e) { return null; }
+  }
+  function cancelFlyFor(obj) {
+    for (let i = V.flyers.length - 1; i >= 0; i--) if (V.flyers[i].obj === obj) V.flyers.splice(i, 1);
+  }
+  function makeLayerForRestore(type) {
+    if (type === 'breadBottom' || type === 'topBread') return makeBreadLayer();
+    if (type === 'egg') return makeEggLayer();
+    if (type === 'ham') return makeHamLayer();
+    if (type === 'cheese') return makeCheeseLayer();
+    if (type === 'cabbage') return makeCabbageLayer();
+    if (type === 'pickle') return makePickleLayer();
+    return null;
+  }
+  function restoreOrderFromSnap(snap) {
+    if (!snap || !MENUS[snap.id]) return false;
+    try {
+      const menu = MENUS[snap.id];
+      clearGriddle(); clearBoard();
+      for (const s of V.steams) { s.alive = false; s.sp.visible = false; }
+      G.stepLock = false;
+      G.lastMenuId = menu.id;
+      const occ = {};
+      const steps = menu.steps.map(function (id) { const o = occ[id] || 0; occ[id] = o + 1; return Object.assign({ id: id, ord: o }, STEP_DEF[id]); });
+      const need = { butter: occ.butter || 0, bread: occ.bread || 0, egg: occ.egg || 0, ham: occ.ham || 0, cheese: occ.cheese || 0, cabbage: occ.cabbage || 0, pickle: occ.pickle || 0, sauce: occ.sauce || 0, cut: occ.cut || 0, wrap: occ.wrap || 0, serve: occ.serve || 0 };
+      const placed = Object.assign({ bread: 0, egg: 0, ham: 0, cheese: 0, cabbage: 0, pickle: 0 }, snap.placed || {});
+      const flags = Object.assign({ butter: false, sauce: false, sauceDone: false, cutStarted: false, cut: false, wrapStarted: false, wrap: false, serve: false }, snap.flags || {});
+      flags.serve = false;
+      const maxP = maxPatience();
+      const uid = ++ORDER_UID;
+      const pat = clamp(+snap.patience || maxP, 1, maxP);
+      G.order = { uid: uid, menu: menu, steps: steps, idx: clamp(snap.idx | 0, 0, steps.length), patience: pat, maxPatience: maxP,
+        served: false, failed: false, need: need, placed: placed, flags: flags,
+        burnt: !!snap.burnt, burntCount: snap.burnt ? 1 : 0, newGuide: false, restored: true };
+      // customer standing at the window (no enter animation)
+      G.custIdx = clamp(typeof snap.custIdx === 'number' ? snap.custIdx : 0, 0, Math.max(0, V.customers.length - 1));
+      V.customers.forEach(function (c, i) {
+        const on = (i === G.custIdx);
+        c.g.visible = on;
+        if (on) { c.g.position.set(CUST_BASE.x, CUST_BASE.y, CUST_BASE.z); c.g.rotation.set(0, 0, 0); c.g.scale.setScalar(1); c.head.rotation.set(0, 0, 0); }
+      });
+      V.cust = V.customers[G.custIdx] || null;
+      setFace('idle'); V._face = 'idle';
+      V.custPhase = 'idle'; V.custT = 0;
+      if (flags.butter) { const spots = [[-1.06, 0.41], [-0.30, 0.42]]; for (let i = 0; i < spots.length; i++) spawnButter(spots[i], i); }
+      // board layers (rebuilt in stored order; sauce restored with its progress)
+      const layerTypes = Array.isArray(snap.layers) ? snap.layers : [];
+      for (const type of layerTypes) {
+        if (type === 'sauce') {
+          const cv = document.createElement('canvas'); cv.width = 256; cv.height = 256;
+          const ctx = cv.getContext('2d');
+          const tex = new THREE.CanvasTexture(cv); tex.encoding = THREE.sRGBEncoding; tex.anisotropy = 4;
+          const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0.98, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+          const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.43, 0.43), mat); mesh.rotation.x = -Math.PI / 2;
+          const sp = (snap.saucePartial != null && !flags.sauceDone) ? clamp(+snap.saucePartial || 0.5, 0.05, 1) : 1;
+          const S = { ctx: ctx, tex: tex, mesh: mesh, t: 0.55 * sp, dur: 0.55, done: sp >= 1 };
+          drawSauceProgress(S, sp); tex.needsUpdate = true;
+          V.sauce = S;
+          addLayer('sauce', mesh);
+        } else {
+          const mesh = makeLayerForRestore(type);
+          if (mesh) addLayer(type, mesh);
+        }
+      }
+      if (placed.bread >= 1 && layerTypes.indexOf('breadBottom') >= 0 && layerTypes.indexOf('topBread') < 0 && !V.heldTop) {
+        const m = makeBreadLayer(); m.position.set(0.45, LAYER_H.breadBottom / 2, 0.10); m.rotation.y = 0.15;
+        V.toastGroup.add(m); V.heldTop = m;
+      }
+      if (flags.sauceDone && layerTypes.indexOf('topBread') < 0 && layerTypes.indexOf('sauce') >= 0) {
+        const mesh = makeBreadLayer(); addLayer('topBread', mesh);
+      }
+      if (snap.cut || flags.cut) {
+        flags.cut = true;
+        if (V.toastGroup.children.length && !V.halves.length) {
+          doCutAction();
+          for (const h of V.halves) {
+            h.t = 0.30; h.done = true;
+            h.g.position.copy(V.halvesCenter).addScaledVector(V.halvesN, 0.038 * h.dir);
+            h.g.rotation.y = 0.085 * h.dir;
+          }
+        }
+      }
+      if (snap.wrapped || snap.wrapAnim || flags.wrap) {
+        flags.wrap = true; flags.wrapStarted = true;
+        for (const h of V.halves) { scene.remove(h.g); disposeObject3D(h.g, false); }
+        V.halves = []; V.toastGroup.visible = false;
+        V.wrap.position.set(BOARD.x, BOARD_TOP_Y + BOARD_LAYER_GAP, BOARD.z);
+        V.wrap.visible = true; V.wrap.scale.setScalar(1); V.wrap.rotation.set(0, 0.04, 0); V.wrapHit.visible = true;
+        V.wrapUid = uid; V.wrapAnim = null;
+      }
+      // items still on the griddle
+      const snapItems = Array.isArray(snap.items) ? snap.items : [];
+      for (const si of snapItems) {
+        let it = null;
+        if (si.type === 'bread') {
+          const key = si.slotKey === 'breadB' ? 'breadB' : 'breadA';
+          it = newBread(key, 0); cancelFlyFor(it.group);
+          it.landed = true; it.state = 'cooking'; it.prog = clamp(+si.prog || 0, 0, 1); it.flipped = !!si.flipped;
+          it.group.position.set(SLOT[key][0], yOn(SLOT[key][1]), SLOT[key][1]); it.group.rotation.x = -TILT;
+          applyBreadColor(it);
+        } else if (si.type === 'egg') {
+          it = newEgg(); cancelFlyFor(it.group);
+          it.landed = true; it.prog = clamp(+si.prog || 0, 0, 1); it.prog2 = clamp(+si.prog2 || 0, 0, 1);
+          it.state = (si.state === 'flipping') ? 'side2' : (si.state === 'pouring' ? 'cooking' : si.state);
+          if (it.state !== 'cooking' && it.state !== 'side2') it.state = 'cooking';
+          it.flipped = it.state === 'side2' ? true : !!si.flipped;
+          it.group.position.set(SLOT.egg[0], yOn(SLOT.egg[1]) + EGG_BASE, SLOT.egg[1]);
+          it.fill.scale.set(1, 1, 1);
+          if (it.state === 'side2') { it.ring.visible = false; it.eggTop.color.setRGB(1, 1 - 0.06 * smooth(it.prog2), 1 - 0.16 * smooth(it.prog2)); }
+        } else if (si.type === 'ham') {
+          const key = si.slotKey === 'ham2' ? 'ham2' : 'ham1';
+          it = newHam(key); cancelFlyFor(it.group);
+          it.landed = true; it.prog = clamp(+si.prog || 0, 0, 1); it.flipped = !!si.flipped;
+          it.group.position.set(SLOT[key][0], yOn(SLOT[key][1]), SLOT[key][1]); it.group.rotation.x = -TILT;
+        } else if (si.type === 'cheese') {
+          const key = si.slotKey === 'cheese2' ? 'cheese2' : 'cheese1';
+          it = newCheese(key); cancelFlyFor(it.group);
+          it.landed = true; it.prog = clamp(+si.prog || 0, 0, 1);
+          it.group.position.set(SLOT[key][0], yOn(SLOT[key][1]), SLOT[key][1]); it.group.rotation.x = -TILT;
+        }
+        if (it) {
+          it.age = Math.max(0, +si.age || 0);
+          if (si.burnt || it.age >= CFG.burnTime) {
+            it.burnt = true;
+            if (it.type === 'ham') it.mat.color.setHex(0x6a5144);
+            if (it.type === 'egg') it.eggTop.color.setRGB(0.46, 0.4, 0.3);
+            if (it.type === 'bread') applyBreadColor(it);
+            if (it.type === 'cheese') { it.mat.color.copy(COL_CHEESE_B).multiplyScalar(0.42); }
+          }
+        }
+      }
+      G.stepIdx = G.order.idx;
+      const st0 = curStep();
+      selectTool(st0 && st0.tool && st0.tool !== 'none' ? st0.tool : 'butter');
+      PENDING_SNAP = null;
+      updateHUD(true); updateGuide(); updateRecipePop();
+      return true;
+    } catch (err) {
+      return false;
+    }
+  }
+
   function orderTimeout() {
-    if (!G.order || G.order.failed || G.order.served) return;
+    if (!G.order || G.order.failed || G.order.served || G.order.flags.serve) return;
     G.order.failed = true; G.stepLock = true;
     sfx('bad'); G.combo = 0; G.missed++;
     showToast('⏰ ' + G.order.menu.name + ' 시간 초과! 손님이 돌아갔어요', 2000);
     const p = projectPoint(CUST_BASE.x, 1.92, -1.84); floatAt('시간 초과 😥', p.x, p.y, 'bad');
     if (V.cust) { setFace('sad'); V.custPhase = 'sad'; V.custT = 0; }
-    updateHUD(true);
-    after(0.85, function () { if (V.cust) { V.custPhase = 'leave'; V.custT = 0; } });
-    after(1.2, function () { clearGriddle(); clearBoard(); G.order = null; G.stepLock = false; updateHUD(true); });
-    after(1.9, function () { if (G.started && !G.paused && !G.order) startOrder(); });
+    // v4 (B-2): wipe wrapped toast / halves / board layers / on-griddle food IMMEDIATELY so nothing stale can be served to the next customer
+    clearGriddle(); clearBoard();
+    updateHUD(true); updateRecipePop();
     save();
+    after(0.85, function () { if (V.cust) { V.custPhase = 'leave'; V.custT = 0; } });
+    after(1.05, function () { G.order = null; G.stepLock = false; updateHUD(true); });
+    after(1.55, function () { if (G.started && !G.paused && !G.order) startOrder(); });
   }
   function serveReward() {
     if (!G.order) return;
@@ -2248,18 +2650,23 @@
     const comboBefore = G.combo;
     const comboMul = 1 + Math.min(comboBefore, 10) * 0.04;
     const frac = G.order.patience / G.order.maxPatience;
-    const tip = frac > 0.5 ? Math.round(base * CFG.tipGood) : (frac > 0.25 ? Math.round(base * CFG.tipMid) : 0);
+    let tip = frac > 0.5 ? Math.round(base * CFG.tipGood) : (frac > 0.25 ? Math.round(base * CFG.tipMid) : 0);
+    const burnt = !!(G.order.burnt || G.order.burntCount);
+    if (burnt && tip > 0) tip = Math.max(1, Math.round(tip * 0.5));   // v4: burnt food → small tip cut, still served (no game over)
     const earn = Math.round(base * comboMul) + tip;
     G.combo = comboBefore + 1;
     G.bestCombo = Math.max(G.bestCombo, G.combo);
     G.served++; G.totalSales += earn; G.tips += tip; G.cash += earn;
     G.order.served = true;
     // v2: tutorial (yellow guide ring / tool pulse / label pills) only for the first order
-    if (!G.tutorialDone) { G.tutorialDone = true; if (!G.guideTouched) G.guideOn = false; }
+    let guideAutoOff = false;
+    if (!G.tutorialDone) { G.tutorialDone = true; if (!G.guideTouched) { G.guideOn = false; guideAutoOff = true; } }
     sfx('cash');
     const p = projectPoint(CUST_BASE.x, 1.32, -1.82);
     floatAt('+' + fmtW(earn), p.x + 88, p.y + 2, 'gold');
     if (tip > 0) floatAt('팁 +' + fmtW(tip) + (frac > 0.5 ? ' ✨빠른 서빙' : ''), p.x + 30, p.y - 26, 'tip');
+    if (burnt) floatAt('살짝 탄 맛… 팁 -50%', p.x - 74, p.y - 48, 'bad');
+    if (guideAutoOff) setTimeout(function () { if (G.started && !G.memoOpen) showToast('💡 가이드 힌트가 꺼졌어요 — ⏸ 상점 맨 위에서 언제든 다시 켤 수 있어요', 2400); }, 1500);
     pulseEl('cashPill', 'pop'); pulseEl('comboPill', 'pop');
     updateHUD(true);
     save();
@@ -2377,6 +2784,7 @@
     fill.style.width = (waiting ? 0 : frac * 100).toFixed(1) + '%';
     fill.classList.toggle('warn', !waiting && frac <= 0.5 && frac > 0.25);
     fill.classList.toggle('low', !waiting && frac <= 0.25);
+    if (recipeOpen) updateRecipePop();
   }
   function guideTarget() {
     const st = curStep(); if (!st || !G.started) return null;
@@ -2398,41 +2806,115 @@
     }
     return null;
   }
-  function placeCookRing(el, wx, wy, wz, prog, label, mode) {
+  function rootRem() {
+    const v = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    return isFinite(v) && v > 0 ? v : 16;
+  }
+  function dockTopY() {
+    const d = $('dock');
+    if (!d) return window.innerHeight - 60;
+    const r = d.getBoundingClientRect();
+    return r.top > 0 ? r.top : window.innerHeight - 60;
+  }
+  function placeCookRing(el, wx, wy, wz, prog, label, mode, burnt) {
     const p = projectPoint(wx, wy, wz);
+    const rem = rootRem();
+    const isTop = el.classList.contains('topRing');
+    const ringHalf = (isTop ? 1.8 : 2.35) * rem;
+    const y = Math.max(40, p.y);   // the ring stays on the food
     el.style.display = 'block';
-    el.style.transform = 'translate(' + p.x.toFixed(1) + 'px,' + p.y.toFixed(1) + 'px)';
+    el.style.transform = 'translate(' + p.x.toFixed(1) + 'px,' + y.toFixed(1) + 'px)';
+    el.dataset.anchorY = p.y.toFixed(1);
+    el.dataset.clamped = '0';
     el.style.setProperty('--p', clamp(prog, 0, 1).toFixed(3));
     el.style.setProperty('--rc', mode === 'ready' ? '#79e08a' : (mode === 'wait' ? '#9aa0a6' : '#ffd27a'));
     el.classList.toggle('ready', mode === 'ready');
     el.classList.toggle('wait', mode === 'wait');
+    el.classList.toggle('burnt', !!burnt);
     const lbl = el.querySelector('.crLbl');
     if (lbl.textContent !== label) lbl.textContent = label;
+    // v4: clamp only the label badge's screen-y so it always stays above the bottom tool dock (ring keeps tracking the food)
+    const lblH = (isTop ? 0.72 : 0.85) * rem;
+    const naturalTop = y + (isTop ? 1.35 : 1.9) * rem;          // CSS .crLbl top: calc(100% - .45rem)
+    const dockSafe = dockTopY() - 6;
+    if (naturalTop + lblH > dockSafe) {
+      lbl.style.top = (dockSafe - lblH - (y - ringHalf)).toFixed(1) + 'px';
+      el.dataset.clamped = '1';
+    } else {
+      lbl.style.top = '';
+    }
+  }
+  function resolveHintOverlaps(gtShown) {
+    const gLbl = $('guideLbl');
+    if (gLbl) gLbl.style.visibility = '';
+    if (!camera) return;
+    const entries = [];
+    if (gtShown && gLbl && gLbl.textContent) entries.push({ el: gLbl, prio: 1, type: 'guide' });
+    const rings = [RING.s0, RING.s1, RING.egg].concat(RING.toppings || []);
+    for (const el of rings) {
+      if (!el || el.style.display === 'none') continue;
+      const lbl = el.querySelector('.crLbl'); if (!lbl) continue;
+      lbl.style.marginTop = '0px';
+      lbl.style.visibility = '';
+      entries.push({ el: lbl, prio: el.classList.contains('ready') ? 3 : 2, type: 'cook' });
+    }
+    if (!entries.length) return;
+    for (const e of entries) e.rect = e.el.getBoundingClientRect();
+    entries.sort(function (a, b) { return b.prio - a.prio || (a.type === 'guide' ? 1 : -1); });
+    const accepted = [];
+    function hits(r, a) { return !(r.right + 4 <= a.left || r.left >= a.right + 4 || r.bottom + 4 <= a.top || r.top >= a.bottom + 4); }
+    for (const e of entries) {
+      let r = e.rect, hit = null;
+      for (const a of accepted) { if (hits(r, a.rect)) { hit = a; break; } }
+      if (hit) {
+        if (e.type === 'guide') { e.el.style.visibility = 'hidden'; continue; }   // unify duplicate hints: keep the on-food badge, hide the guide label
+        let tries = 0;
+        while (hit && tries < 5) {
+          const shift = Math.ceil((r.bottom - hit.rect.top) + 6);
+          const cur = parseFloat(e.el.style.marginTop) || 0;
+          e.el.style.marginTop = (cur - shift) + 'px';
+          r = e.el.getBoundingClientRect(); e.rect = r; tries++;
+          hit = null;
+          for (const a of accepted) { if (hits(r, a.rect)) { hit = a; break; } }
+        }
+        if (hit) { e.el.style.visibility = 'hidden'; continue; }
+      }
+      accepted.push(e);
+    }
   }
   function updateGuide() {
-    if (!RING.g) { RING.g = $('guideRing'); RING.s0 = $('ringSlice0'); RING.s1 = $('ringSlice1'); RING.egg = $('ringEgg'); }
+    if (!RING.g) { RING.g = $('guideRing'); RING.gl = $('guideLbl'); RING.s0 = $('ringSlice0'); RING.s1 = $('ringSlice1'); RING.egg = $('ringEgg'); }
+    if (!camera) return;
     const st = curStep();
-    const guides = !!G.guideOn;   // tutorial hints: auto-OFF after the first served order, toggleable in Pause/Shop
+    const guides = guidesActive();   // tutorial hints or one-time guide for a newly unlocked recipe; toggleable in Pause/Shop
+    const busy = G.started && !G.paused && !G.memoOpen && !G.stepLock;
+    const nextTool = (st && st.tool && st.tool !== 'none') ? st.tool : '';
     // dock classes (cached)
-    const key = (G.tool || '') + '|' + (st && st.tool ? st.tool : '') + '|' + (G.stepLock ? 1 : 0) + '|' + (G.started ? 1 : 0) + (G.paused ? 1 : 0) + (guides ? 1 : 0);
+    const key = (G.tool || '') + '|' + nextTool + '|' + (G.stepLock ? 1 : 0) + '|' + (G.started ? 1 : 0) + '|' + (G.paused ? 1 : 0) + '|' + (guides ? 1 : 0) + '|' + (G.memoOpen ? 1 : 0);
     if (V._dockKey !== key) {
       V._dockKey = key;
-      const glowTool = (guides && G.started && !G.paused && st && st.tool && st.tool !== 'none' && !G.stepLock) ? st.tool : '';
+      const glowTool = (guides && busy && nextTool) ? nextTool : '';
+      const suggestTool = (!guides && busy && nextTool && nextTool !== G.tool) ? nextTool : '';
       document.querySelectorAll('.toolBtn').forEach(function (b) {
         b.classList.toggle('active', b.dataset.tool === G.tool);
         b.classList.toggle('glow', b.dataset.tool === glowTool);
+        b.classList.toggle('suggest', b.dataset.tool === suggestTool);
       });
     }
-    // guide ring + label pill (tutorial only)
+    // guide ring + label pill (tutorial / new-recipe guide only)
     const gt = (guides && G.started && !G.paused && !G.memoOpen) ? guideTarget() : null;
     if (gt) {
       const p = projectPoint(gt.pos[0], gt.pos[1], gt.pos[2]);
+      const rem = rootRem();
+      const maxY = dockTopY() - 8 - (2.6 + 1.15) * rem * gt.s;
+      const gy = Math.max(40, Math.min(p.y, maxY));
       RING.g.style.display = 'block';
-      RING.g.style.transform = 'translate(' + p.x.toFixed(1) + 'px,' + p.y.toFixed(1) + 'px) scale(' + gt.s + ')';
-      if (RING.g.getAttribute('data-label') !== gt.label) RING.g.setAttribute('data-label', gt.label);
+      RING.g.style.transform = 'translate(' + p.x.toFixed(1) + 'px,' + gy.toFixed(1) + 'px) scale(' + gt.s + ')';
+      if (RING.g.getAttribute('data-label') !== gt.label) { RING.g.setAttribute('data-label', gt.label); if (RING.gl) RING.gl.textContent = gt.label; }
     } else {
       RING.g.style.display = 'none';
       if (RING.g.getAttribute('data-label')) RING.g.removeAttribute('data-label');
+      if (RING.gl) RING.gl.textContent = '';
     }
 
     // cook rings (bread slices)
@@ -2441,18 +2923,20 @@
       if (it.type === 'bread' && it.landed && !it.sent && it.state === 'cooking') {
         const el = it.slotKey === 'breadA' ? RING.s0 : RING.s1;
         let label, mode;
-        if (!it.flipped) {
+        if (it.burnt) { label = '살짝 탔어요!'; mode = 'wait'; }
+        else if (!it.flipped) {
           if (it.prog >= CFG.breadReady) { label = '뒤집기!'; mode = 'ready'; }
           else { label = '굽는 중'; mode = 'wait'; }
         } else { label = '뒷면 굽는 중'; mode = 'wait'; }
-        placeCookRing(el, it.group.position.x, it.group.position.y + 0.07, it.group.position.z, it.prog, label, mode);
+        placeCookRing(el, it.group.position.x, it.group.position.y + 0.07, it.group.position.z, it.prog, label, mode, it.burnt);
         if (el === RING.s0) shown0 = true; else shown1 = true;
       } else if (it.type === 'egg' && it.landed && !it.sent) {
         let prog = it.prog, label = '익는 중', mode = 'wait';
         if (it.state === 'cooking') { prog = it.prog; if (it.prog >= CFG.eggReady) { label = '뒤집기!'; mode = 'ready'; } }
         else if (it.state === 'flipping') { prog = 1; label = '뒤집는 중!'; mode = 'wait'; }
         else if (it.state === 'side2') { prog = it.prog2; label = '부치는 중'; mode = 'wait'; }
-        placeCookRing(RING.egg, it.group.position.x, it.group.position.y + 0.08, it.group.position.z, prog, label, mode);
+        if (it.burnt) { label = '살짝 탔어요!'; mode = 'wait'; }
+        placeCookRing(RING.egg, it.group.position.x, it.group.position.y + 0.08, it.group.position.z, prog, label, mode, it.burnt);
         shownE = true;
       }
     }
@@ -2465,10 +2949,12 @@
     for (const it of V.items) {
       if ((it.type === 'ham' || it.type === 'cheese') && it.landed && !it.sent && it.state === 'cooking') {
         const el = toppingRing(extra++);
-        placeCookRing(el, it.group.position.x, it.group.position.y + 0.05, it.group.position.z, it.prog, it.type === 'ham' ? '햄 굽는 중' : '치즈 녹는 중', 'wait');
+        placeCookRing(el, it.group.position.x, it.group.position.y + 0.05, it.group.position.z, it.prog, it.burnt ? '살짝 탔어요!' : (it.type === 'ham' ? '햄 굽는 중' : '치즈 녹는 중'), 'wait', it.burnt);
       }
     }
     if (RING.toppings) for (let k = extra; k < RING.toppings.length; k++) RING.toppings[k].style.display = 'none';
+    // v4 (B-4): no two hint badges may overlap — unify duplicates / shift cook labels apart
+    resolveHintOverlaps(!!gt);
   }
   function toppingRing(i) {
     if (!RING.toppings) {
@@ -2516,7 +3002,16 @@
   }
 
   /* ---------------- SHOP (pause) modal ---------------- */
-  let wipeArmed = false, wipeTimer = null;
+  let wipeArmed = false, wipeTimer = null, wipeTick = null;
+  function disarmWipe() {
+    wipeArmed = false; clearTimeout(wipeTimer); clearInterval(wipeTick); wipeTimer = null; wipeTick = null;
+    const b = $('btnWipe'); if (b) { b.textContent = '🔄 처음부터'; b.classList.remove('armed'); b.removeAttribute('data-armed'); }
+  }
+  function updateShopScroll() {
+    const body = $('shopBody'), wrap = $('shopBodyWrap');
+    if (!body || !wrap) return;
+    wrap.classList.toggle('can-down', (body.scrollHeight - body.scrollTop - body.clientHeight) > 4);
+  }
   function renderShop() {
     $('shopCash').textContent = fmtW(G.cash);
     const list = $('shopList'); list.innerHTML = '';
@@ -2527,27 +3022,35 @@
       let dots = ''; for (let i = 0; i < u.max; i++) dots += '<i class="' + (i < lv ? 'on' : '') + '"></i>';
       const cost = lv < u.max ? u.costs[lv] : 0;
       const afford = G.cash >= cost;
+      const descTxt = u.prog(lv);   // v4: "현재 +16% → 다음 +32%" / "최대" — no duplicated "굵는 속도 +16% · 굵는 속도 +16%"
       row.innerHTML = '<div class="uIco">' + u.ico + '</div>' +
         '<div class="uInfo"><div class="uName">' + u.name + '<span class="uLv">' + dots + '</span></div>' +
-        '<div class="uDesc">' + u.desc + ' · <b>' + u.val(lv) + '</b></div></div>' +
+        '<div class="uDesc" title="' + descTxt + '">' + descTxt + '</div></div>' +
         (lv >= u.max ? '<span class="maxedTag">✓ 최고</span>' :
           '<button class="buyBtn' + (afford ? '' : ' no') + '" data-up="' + u.key + '"><span>' + (u.max === 1 ? '구매' : '업그레이드') + '</span><em>' + fmtW(cost) + '</em></button>');
       list.appendChild(row);
     }
-    // 가이드 힌트 ON/OFF 토글 (첫 주문 서빙 후 자동 OFF, 언제든 다시 켤 수 있음)
+    // 가이드 힌트 ON/OFF 토글 (상점 맨 위 — 스크롤 없이 항상 노출)
     const gb = $('btnGuide');
     if (gb) {
       $('guideState').textContent = G.guideOn ? 'ON' : 'OFF';
       gb.classList.toggle('off', !G.guideOn);
       gb.setAttribute('aria-pressed', G.guideOn ? 'true' : 'false');
     }
+    requestAnimationFrame(updateShopScroll);
   }
   function buyUpgrade(key) {
     const u = upgOf(key); if (!u) return;
     const lv = G.up[key] || 0;
     if (lv >= u.max) return;
     const cost = u.costs[lv];
-    if (G.cash < cost) { sfx('deny'); showToast('현금이 부족해요! ' + fmtW(cost - G.cash) + ' 더 필요해요'); return; }
+    if (G.cash < cost) {
+      sfx('deny');
+      showToast('현금이 부족해요! ' + fmtW(cost - G.cash) + ' 더 필요해요');
+      const btn = document.querySelector('#shopList .buyBtn[data-up="' + key + '"]');
+      if (btn) { btn.classList.remove('shake'); void btn.offsetWidth; btn.classList.add('shake'); setTimeout(function () { btn.classList.remove('shake'); }, 320); }
+      return;
+    }
     G.cash -= cost; G.up[key] = lv + 1;
     sfx('buy'); if (lv + 1 >= u.max) sfx('levelup');
     save(); renderShop(); updateHUD(true);
@@ -2556,13 +3059,16 @@
   function openPause() {
     if (!G.started) return;
     G.paused = true;
-    wipeArmed = false; $('btnWipe').textContent = '🔄 처음부터';
+    closeRecipe();
+    disarmWipe();
     renderShop();
     $('pauseModal').classList.remove('hidden');
+    requestAnimationFrame(updateShopScroll);
     sfx('click');
   }
   function closePause() {
     G.paused = false;
+    disarmWipe();
     $('pauseModal').classList.add('hidden');
   }
 
@@ -2667,6 +3173,65 @@
     sfx('click');
   }
 
+  /* ---------------- ORDER RECIPE POPOVER (v4) ---------------- */
+  let recipeOpen = false, recipeSig = '';
+  function recipeData() {
+    if (!G.order || G.order.served || G.order.failed) return null;
+    const o = G.order;
+    const rows = [];
+    const add = function (key, label, qty, done, opt) { rows.push({ key: key, label: label, qty: qty, done: !!done, opt: !!opt }); };
+    add('bread', '식빵', '2장', placedOf('bread') >= 1 || hasBreadBase(), false);
+    if (o.need.butter) add('butter', '버터', '선택', flagOf('butter'), true);
+    if (o.need.egg) add('egg', '계란', o.need.egg + '개', placedOf('egg') >= o.need.egg, false);
+    if (o.need.ham) add('ham', '햄', o.need.ham + '장', placedOf('ham') >= o.need.ham, false);
+    if (o.need.cheese) add('cheese', '치즈', o.need.cheese + '장', placedOf('cheese') >= o.need.cheese, false);
+    if (o.need.cabbage) add('cabbage', '양배추', '듬뿍', placedOf('cabbage') >= o.need.cabbage, false);
+    if (o.need.pickle) add('pickle', '피클', o.need.pickle + '개', placedOf('pickle') >= o.need.pickle, false);
+    if (o.need.sauce) add('sauce', '달콤 소스', '쭉-', flagOf('sauce') || flagOf('sauceDone'), false);
+    const miss = missingRequired();
+    const stepsLeft = [];
+    if (flagOf('sauce') && !flagOf('sauceDone')) stepsLeft.push('소스 마무리');
+    if (!flagOf('cut')) stepsLeft.push('칼로 자르기');
+    if (!flagOf('wrap')) stepsLeft.push('포장지로 싸기');
+    if (!flagOf('serve')) stepsLeft.push('창가로 서빙');
+    return { id: o.menu.id, uid: o.uid, name: o.menu.name, price: orderPrice(o.menu), rows: rows, miss: miss, stepsLeft: stepsLeft };
+  }
+  function updateRecipePop() {
+    const el = $('recipePop'); if (!el) return;
+    if (!recipeOpen) { if (!el.classList.contains('hidden')) el.classList.add('hidden'); return; }
+    const d = recipeData();
+    if (!d) { closeRecipe(); return; }
+    const sig = d.uid + '|' + d.rows.map(function (r) { return r.key + (r.done ? '1' : '0'); }).join(',') + '|' + d.miss.join(',') + '|' + d.stepsLeft.join(',') + '|' + d.price;
+    if (sig === recipeSig) return;
+    recipeSig = sig;
+    let h = '<div class="rpTitle"><span>' + escapeHtml(d.name) + '</span><em>' + fmtW(d.price) + '</em></div>';
+    for (const r of d.rows) {
+      h += '<div class="rpRow' + (r.done ? ' done' : '') + (r.opt ? ' opt' : '') + '" data-ing="' + r.key + '">' +
+        '<span class="rpCheck">' + (r.done ? '✓' : '') + '</span>' +
+        '<span class="rpTxt">' + escapeHtml(r.label) + '</span>' +
+        '<span class="rpQty">' + escapeHtml(r.qty) + (r.done ? ' ✓' : '') + '</span></div>';
+    }
+    if (d.miss.length) h += '<div class="rpNote">빠진 재료: ' + escapeHtml(d.miss.join(', ')) + '</div>';
+    else h += '<div class="rpNote ok">재료 준비 완료! ' + escapeHtml(d.stepsLeft.length ? d.stepsLeft.join(' → ') : '바로 서빙!') + '</div>';
+    h += '<div class="rpTip">식빵 2장 + 재료가 다 모이면 칼 → 포장지 → 창가 서빙! 버터는 선택이에요.</div>';
+    el.innerHTML = h;
+  }
+  function openRecipe() {
+    if (!G.order || G.order.served || G.order.failed) { showToast('아직 받은 주문이 없어요'); return; }
+    recipeOpen = true; recipeSig = '';
+    $('recipePop').classList.remove('hidden');
+    $('orderPill').setAttribute('aria-expanded', 'true');
+    updateRecipePop();
+    sfx('click');
+  }
+  function closeRecipe() {
+    const el = $('recipePop'), op = $('orderPill');
+    recipeOpen = false; recipeSig = '';
+    if (el) el.classList.add('hidden');
+    if (op) op.setAttribute('aria-expanded', 'false');
+  }
+  function toggleRecipe() { if (recipeOpen) closeRecipe(); else openRecipe(); }
+
   /* ---------------- bind UI ---------------- */
   function updateTypingClass() {
     /* compact memo layout only when the on-screen keyboard actually shrinks the viewport */
@@ -2677,16 +3242,25 @@
   }
   function bindUI() {
     $('btnStart').addEventListener('click', function () {
+      if (!renderer) {
+        // WebGL unavailable: never throw / never wipe the saved cash — one guarded reload attempt at most
+        showToast('3D 화면을 불러오지 못했어요. 잠시 후 다시 시도해 주세요', 2200);
+        glTryRecoverReload();
+        return;
+      }
       initAudio(); sfx('click');
       G.started = true;
       $('titleScreen').classList.add('hidden');
-      startOrder();
+      const restored = PENDING_SNAP ? restoreOrderFromSnap(PENDING_SNAP) : false;
+      if (!restored) startOrder();
+      else showToast('저장된 주문을 이어서 시작했어요!', 1500);
       applyMute();
     });
     $('btnReset').addEventListener('click', function () {
       try { localStorage.removeItem(LS_SAVE); } catch (e) { }
       const d = freshSave();
       Object.assign(G, d, { started: false, paused: false, memoOpen: false, view: 'cook', tool: 'butter', order: null, stepIdx: 0, stepLock: false, lastMenuId: null, custIdx: null, guideTouched: false });
+      PENDING_SNAP = null; closeRecipe();
       V.cust = null; V.custPhase = 'hidden';
       clearGriddle(); clearBoard();
       if (V.customers) V.customers.forEach(function (c) { c.g.visible = false; });
@@ -2697,24 +3271,35 @@
     $('shopClose').addEventListener('click', closePause);
     $('btnResume').addEventListener('click', closePause);
     $('shopList').addEventListener('click', function (e) { const b = e.target.closest('[data-up]'); if (b) buyUpgrade(b.dataset.up); });
+    const sb = $('shopBody'); if (sb) sb.addEventListener('scroll', updateShopScroll);
     $('btnGuide').addEventListener('click', function () {
       G.guideOn = !G.guideOn; G.guideTouched = true;
       save(); renderShop(); updateGuide(); sfx('click');
     });
     $('btnWipe').addEventListener('click', function () {
       if (!wipeArmed) {
-        wipeArmed = true; $('btnWipe').textContent = '⚠ 한 번 더 누르면 초기화!';
-        clearTimeout(wipeTimer); wipeTimer = setTimeout(function () { wipeArmed = false; $('btnWipe').textContent = '🔄 처음부터'; }, 2600);
+        wipeArmed = true;
+        let left = 3;
+        const b = $('btnWipe');
+        b.classList.add('armed'); b.dataset.armed = '1';
+        b.textContent = '⚠ 한 번 더 누르면 초기화 (' + left + '초)';
+        clearTimeout(wipeTimer); clearInterval(wipeTick);
+        wipeTick = setInterval(function () {
+          left--;
+          if (left <= 0) { disarmWipe(); return; }
+          b.textContent = '⚠ 한 번 더 누르면 초기화 (' + left + '초)';
+        }, 1000);
+        wipeTimer = setTimeout(function () { disarmWipe(); }, 3400);
         return;
       }
-      wipeArmed = false; clearTimeout(wipeTimer);
+      disarmWipe();
       try { localStorage.removeItem(LS_SAVE); } catch (e) { }
       Object.assign(G, freshSave(), { started: G.started, paused: true, memoOpen: false, view: G.view, tool: 'butter', order: null, stepIdx: 0, stepLock: false, lastMenuId: null, custIdx: null, guideTouched: false });
+      PENDING_SNAP = null; closeRecipe();
       V.cust = null; V.custPhase = 'hidden';
       clearGriddle(); clearBoard();
       if (V.customers) V.customers.forEach(function (c) { c.g.visible = false; });
       V._cashStr = null; V._comboStr = null; V._orderName = null; updateHUD(true); renderShop(); applyMute();
-      $('btnWipe').textContent = '🔄 처음부터';
       showToast('처음부터 다시 시작해요! (계속 영업을 누르면 새 손님이 와요)');
     });
     $('btnView').addEventListener('click', function () { setView(G.view === 'overview' ? 'cook' : 'overview'); sfx('click'); });
@@ -2743,19 +3328,28 @@
     $('memoText').addEventListener('focus', updateTypingClass);
     $('memoText').addEventListener('blur', function () { setTimeout(updateTypingClass, 80); });
     if (window.visualViewport) window.visualViewport.addEventListener('resize', updateTypingClass);
+    $('orderPill').addEventListener('click', function (e) { e.stopPropagation(); toggleRecipe(); });
+    $('orderPill').addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleRecipe(); } });
+    $('recipePop').addEventListener('click', function (e) { e.stopPropagation(); });
     $('dock').addEventListener('click', function (e) {
       const b = e.target.closest('.toolBtn'); if (!b) return;
       initAudio();
+      if (recipeOpen) closeRecipe();
       selectTool(b.dataset.tool);
       sfx('click');
       const st = curStep();
-      if (G.started && G.guideOn && st && st.tool !== b.dataset.tool) showToast('💡 가이드: 「' + st.label + '」 순서를 추천해요 (자유롭게 해도 돼요!)', 1400);
+      if (G.order && !G.order.served && !G.order.failed && (b.dataset.tool === 'knife' || b.dataset.tool === 'wrap')) {
+        const miss = missingRequired();
+        if (miss.length) { showToast('빠진 재료: ' + miss.join(', '), 1500); return; }
+      }
+      if (G.started && guidesActive() && st && st.tool !== b.dataset.tool) showToast('💡 가이드: 「' + st.label + '」 순서를 추천해요 (자유롭게 해도 돼요!)', 1400);
     });
     canvas.addEventListener('pointerdown', function (e) {
       if (e.isPrimary === false) return;
       e.preventDefault();
       initAudio();
       if (!G.started) return;
+      if (recipeOpen) { closeRecipe(); return; }   // first outside tap just closes the checklist
       handleTap(e.clientX, e.clientY);
     }, { passive: false });
     // prevent double-tap zoom / gesture on iOS
@@ -2766,7 +3360,12 @@
     document.addEventListener('visibilitychange', function () { if (document.hidden) { try { save(); } catch (e) { } } });
     window.addEventListener('pagehide', function () { try { save(); } catch (e) { } });
     window.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape') { if (G.memoOpen) closeMemo(); else if (G.paused) closePause(); else if (G.started && !$('titleScreen').classList.contains('hidden') === false) openPause(); }
+      if (e.key === 'Escape') {
+        if (recipeOpen) closeRecipe();
+        else if (G.memoOpen) closeMemo();
+        else if (G.paused) closePause();
+        else if (G.started && !$('titleScreen').classList.contains('hidden') === false) openPause();
+      }
     });
   }
 
@@ -2775,18 +3374,25 @@
   }
   function onResize() {
     applyRootFont();
-    if (!renderer) return;
+    document.body.classList.toggle('portrait', window.innerHeight > window.innerWidth);
+    if (!renderer || !camera) return;
     const w = window.innerWidth, h = window.innerHeight;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(w, h, false);
     camera.aspect = w / Math.max(1, h); camera.updateProjectionMatrix();
-    document.body.classList.toggle('portrait', h > w);
   }
   function updateTitleMeta() {
     const hasProgress = G.served > 0 || G.totalSales > 0 || G.bestCombo > 0;
-    $('startMeta').textContent = hasProgress ? ('누적 매출 ' + fmtW(G.totalSales) + ' · 단골 ' + G.served + '명 · 업그레이드 그대로 이어서!') : '';
-    $('btnReset').classList.toggle('hidden', !hasProgress);
-    $('btnStart').textContent = hasProgress ? '▶ 이어서 영업' : '▶ 영업 시작';
+    const pend = !!PENDING_SNAP;
+    if (glFail) {
+      $('startMeta').textContent = '⚠ 3D 화면을 불러오지 못했어요. 잠시 후 다시 시도해 주세요';
+      $('btnReset').classList.toggle('hidden', !hasProgress && !pend);
+      $('btnStart').textContent = '▶ 다시 시도';
+      return;
+    }
+    $('startMeta').textContent = (hasProgress || pend) ? ('누적 매출 ' + fmtW(G.totalSales) + ' · 단골 ' + G.served + '명 · ' + (pend ? '진행 중 주문까지 그대로 이어서!' : '업그레이드 그대로 이어서!')) : '';
+    $('btnReset').classList.toggle('hidden', !hasProgress && !pend);
+    $('btnStart').textContent = (hasProgress || pend) ? '▶ 이어서 영업' : '▶ 영업 시작';
   }
 
   /* ---------------- main loop ---------------- */
@@ -2795,6 +3401,7 @@
     requestAnimationFrame(frame);
     if (!lastNow) lastNow = now;
     const dtRaw = Math.min(0.25, Math.max(0, (now - lastNow) / 1000)); lastNow = now;
+    if (!renderer || !camera) { T += dtRaw; try { updateHUD(false); } catch (e) { } return; }
     const running = G.started && !G.paused && !G.memoOpen && !document.hidden;
     const dt = running ? dtRaw : 0;
     T += dtRaw;
@@ -2802,7 +3409,7 @@
     if (running) {
       updateTimers(dt);
       updateItems(dt);
-      if (G.order && !G.order.served && !G.order.failed && curStep()) {
+      if (G.order && !G.order.served && !G.order.failed && !G.order.flags.serve && curStep()) {
         G.order.patience -= dt;
         if (G.order.patience <= 0) { G.order.patience = 0; orderTimeout(); }
       }
@@ -2811,12 +3418,21 @@
     updateGuide();
     updateHUD(false);
     updateSizzle(dtRaw);
-    renderer.render(scene, camera);
+    if (!glContextLost) {
+      try { renderer.render(scene, camera); glRenderErrCount = 0; }
+      catch (e) {
+        glRenderErrCount++;
+        if (glRenderErrCount >= 3) {
+          glRenderErrCount = 0;
+          try { if (renderer.getContext && renderer.getContext().isContextLost && renderer.getContext().isContextLost()) glTryRecoverReload(); } catch (e2) { }
+        }
+      }
+    }
   }
 
   /* ---------------- QA API ---------------- */
   window.__ts = {
-    version: 3,
+    version: 4,
     state: function () {
       const st = curStep();
       return {
@@ -2826,6 +3442,7 @@
         stepLock: G.stepLock, startedFlag: G.started,
         order: (G.order && !G.order.served && !G.order.failed) ? {
           id: G.order.menu.id, name: G.order.menu.name, price: orderPrice(G.order.menu), idx: G.order.idx, total: G.order.steps.length,
+          uid: G.order.uid, newGuide: !!G.order.newGuide, burnt: !!G.order.burnt, restored: !!G.order.restored,
           step: st ? st.id : null, stepLabel: st ? st.label : null, stepTool: st ? st.tool : null, target: st ? st.target : null,
           patience: Math.round(G.order.patience * 10) / 10, maxPatience: G.order.maxPatience,
           need: Object.assign({}, G.order.need), placed: Object.assign({}, G.order.placed), flags: Object.assign({}, G.order.flags),
@@ -2833,19 +3450,26 @@
           steps: G.order.steps.map(function (x) { return x.id; })
         } : null,
         justServed: (G.order && G.order.served) ? G.order.menu.id : null,
-        items: V.items.map(function (i) { return { type: i.type, state: i.state, prog: Math.round(i.prog * 100) / 100, prog2: Math.round((i.prog2 || 0) * 100) / 100, flipped: !!i.flipped, landed: !!i.landed, slot: i.slotKey || null }; }),
+        items: V.items.map(function (i) { return { type: i.type, state: i.state, prog: Math.round(i.prog * 100) / 100, prog2: Math.round((i.prog2 || 0) * 100) / 100, flipped: !!i.flipped, landed: !!i.landed, slot: i.slotKey || null, burnt: !!i.burnt, age: Math.round((i.age || 0) * 10) / 10 }; }),
         layers: V.layers.map(function (l) { return l.type; }),
-        cut: V.halves.length > 0, wrapped: V.wrap.visible, wrapAnim: !!V.wrapAnim,
+        cut: V.halves.length > 0, wrapped: !!(V.wrap && V.wrap.visible), wrapAnim: !!(V.wrap && V.wrapAnim), wrapUid: V.wrapUid || null,
         memos: MEMOS.length, portrait: document.body.classList.contains('portrait'),
         modals: {
           title: !$('titleScreen').classList.contains('hidden'), pause: !$('pauseModal').classList.contains('hidden'),
           memo: !$('memoWrap').classList.contains('hidden'), rotate: getComputedStyle($('rotateOverlay')).display !== 'none'
         },
-        fov: Math.round(camera.fov * 10) / 10,
-        cam: { x: +camera.position.x.toFixed(2), y: +camera.position.y.toFixed(2), z: +camera.position.z.toFixed(2) },
+        fov: camera ? Math.round(camera.fov * 10) / 10 : 0,
+        cam: camera ? { x: +camera.position.x.toFixed(2), y: +camera.position.y.toFixed(2), z: +camera.position.z.toFixed(2) } : null,
         guide: $('guideRing').style.display !== 'none', guideLabel: $('guideRing').getAttribute('data-label'),
-        tutorialDone: !!G.tutorialDone, guideOn: !!G.guideOn,
+        tutorialDone: !!G.tutorialDone, guideOn: !!G.guideOn, seenMenus: (G.seenMenus || []).slice(),
         glowTools: document.querySelectorAll('#dock .toolBtn.glow').length,
+        suggestTools: document.querySelectorAll('#dock .toolBtn.suggest').length,
+        suggestTool: (function () { const b = document.querySelector('#dock .toolBtn.suggest'); return b ? b.dataset.tool : null; })(),
+        recipeOpen: recipeOpen,
+        soundMuted: !!G.muted,
+        soundPressed: $('btnSound').getAttribute('aria-pressed'),
+        soundClass: $('btnSound').className,
+        glLost: glContextLost, glLostCount: glLostCount, glFail: !!glFail, glTexReuploaded: glTexReuploaded,
         lastToast: $('toast').textContent
       };
     },
@@ -2946,16 +3570,83 @@
     memos: function () { return MEMOS.slice(); },
     save: save,
     _setPaused: function (v) { G.paused = !!v; },   // QA capture helper: freeze gameplay without opening the pause modal
-    _startOrder: function (menuId) { if (!G.started) return false; startOrder(menuId || null); return true; }   // QA helper: deterministic menu for free-order test
+    _startOrder: function (menuId) { if (!G.started) return false; startOrder(menuId || null); return true; },   // QA helper: deterministic menu for free-order test
+    _loseContext: function () { try { if (!glLoseExt) glLoseExt = renderer.getContext().getExtension('WEBGL_lose_context'); if (glLoseExt) { glLoseExt.loseContext(); return true; } } catch (e) { } return false; },
+    _restoreContext: function () { try { if (!glLoseExt) glLoseExt = renderer.getContext().getExtension('WEBGL_lose_context'); if (glLoseExt) { glLoseExt.restoreContext(); return true; } } catch (e) { } return false; },
+    _ageItems: function (sec) {
+      let n = 0;
+      for (const it of V.items) {
+        if (!it.landed || it.sent) continue;
+        it.age = (it.age || 0) + (sec == null ? CFG.burnTime + 1 : +sec);
+        if (!it.burnt && it.age >= CFG.burnTime) markBurnt(it);
+        n++;
+      }
+      return n;
+    },
+    _setPatience: function (v) { if (G.order) G.order.patience = Math.max(0, +v); },
+    _snapshot: function () { return snapshotOrder(); },
+    _pendingSnap: function () { return PENDING_SNAP; },
+    _restoreSnap: function (s) { return restoreOrderFromSnap(s); },
+    labelRects: function () {
+      const out = [];
+      const g = $('guideLbl');
+      if (g && $('guideRing').style.display !== 'none' && $('guideRing').getAttribute('data-label') && getComputedStyle(g).visibility !== 'hidden' && getComputedStyle(g).display !== 'none') {
+        const r = g.getBoundingClientRect(); if (r.width > 0) out.push({ kind: 'guide', text: g.textContent, x: r.left, y: r.top, w: r.width, h: r.height, bottom: r.bottom, right: r.right });
+      }
+      const rings = [RING.s0, RING.s1, RING.egg].concat(RING.toppings || []);
+      for (const el of rings) {
+        if (!el || el.style.display === 'none') continue;
+        const l = el.querySelector('.crLbl'); if (!l || getComputedStyle(l).visibility === 'hidden') continue;
+        const r = l.getBoundingClientRect(); if (r.width > 0) out.push({ kind: 'cook', text: l.textContent, x: r.left, y: r.top, w: r.width, h: r.height, bottom: r.bottom, right: r.right, ring: el.id || 'top', clamped: el.dataset.clamped === '1' });
+      }
+      return out;
+    },
+    dockRect: function () { const r = $('dock').getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height, top: r.top, bottom: r.bottom }; },
+    shopAudit: function () {
+      const card = document.querySelector('#pauseModal .shopCard');
+      const body = $('shopBody');
+      const cred = function (el) { if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height, bottom: r.bottom, right: r.right }; };
+      const rows = Array.from(document.querySelectorAll('#shopList .uRow')).map(function (el) { const r = cred(el); return Object.assign(r, { name: el.querySelector('.uName').textContent }); });
+      const foot = document.querySelector('#pauseModal .sBtns');
+      return {
+        card: cred(card), rows: rows, rowCount: rows.length,
+        guide: cred($('btnGuide')), guideText: $('btnGuide').textContent,
+        note: cred(document.querySelector('#pauseModal .uNote')),
+        footer: cred(foot),
+        body: { scrollH: body.scrollHeight, clientH: body.clientHeight, scrollTop: body.scrollTop, canDown: $('shopBodyWrap').classList.contains('can-down') },
+        descs: Array.from(document.querySelectorAll('#shopList .uDesc')).map(function (e) { return e.textContent; }),
+        wipeLabel: $('btnWipe').textContent,
+        vh: window.innerHeight, vw: window.innerWidth
+      };
+    }
   };
 
   /* ---------------- boot ---------------- */
   function boot() {
     loadMemos(); loadSave();
-    buildWorld();
+    let autoResume = false;
+    try {
+      autoResume = sessionStorage.getItem('toast_shop_gl_resume') === '1';
+      if (autoResume) sessionStorage.removeItem('toast_shop_gl_resume');
+    } catch (e) { autoResume = false; }
+    let ok = false;
+    try { ok = buildWorld(); } catch (err) { glFail = true; renderer = null; ok = false; }
     bindUI();
     onResize();
     applyMute(); updateMemoBadge(); updateTitleMeta(); updateHUD(true); updateGuide();
+    if (!ok) {
+      // WebGL context creation failed (e.g. "Error creating WebGL context.") — keep saved cash/HUD, never throw
+      let rl = false;
+      try { rl = glTryRecoverReload(); } catch (e) { }   // at most one guarded reload per 8s, then stays alive with saved data
+      if (!rl) { try { showToast('3D 화면을 불러오지 못했어요. 잠시 후 다시 시도해 주세요', 2400); } catch (e) { } }
+    } else if (autoResume && PENDING_SNAP) {
+      // came back from a context-loss reload: resume the exact order / cooking state immediately
+      G.started = true;
+      $('titleScreen').classList.add('hidden');
+      if (restoreOrderFromSnap(PENDING_SNAP)) showToast('화면을 복구했어요! 조리하던 주문을 그대로 이어가세요', 2200);
+      else startOrder();
+      applyMute();
+    }
     requestAnimationFrame(frame);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
