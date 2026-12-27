@@ -13,6 +13,15 @@
   function fmtN(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
   function fmtW(n) { return (n < 0 ? '-' : '') + '₩' + fmtN(Math.abs(n)); }
   function fmtTime(sec) { sec = Math.max(0, sec); return pad2(Math.floor(sec / 60)) + ':' + pad2(Math.floor(sec % 60)); }
+  /* KST(Asia/Seoul = UTC+9) 달력 날짜 — 기기 시간대와 무관하게 한국 날짜를 돌려준다 */
+  function kstTodayStr(nowMs) {
+    var t = (nowMs == null ? Date.now() : nowMs) + 9 * 3600 * 1000;
+    var d = new Date(t);
+    return d.getUTCFullYear() + '.' + pad2(d.getUTCMonth() + 1) + '.' + pad2(d.getUTCDate());
+  }
+  function ymdToUTC(s) { var p = String(s).split('.'); return Date.UTC(+p[0], (+p[1]) - 1, +p[2]); }
+  function utcToYmd(ms) { var d = new Date(ms); return d.getUTCFullYear() + '.' + pad2(d.getUTCMonth() + 1) + '.' + pad2(d.getUTCDate()); }
+  function addDaysYmd(s, n) { return utcToYmd(ymdToUTC(s) + n * 86400000); }
   function mulberry32(a) {
     return function () {
       a |= 0; a = (a + 0x6D2B79F5) | 0;
@@ -36,7 +45,7 @@
   function vibrate(ms) { try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) { } }
 
   /* ---------------- constants ---------------- */
-  var TODAY = '2026.12.27';
+  var TODAY = kstTodayStr();
   var BANNED = ['칼베론', '제피르', '발도라'];
   var SAFE_NATS = ['아르켄', '리도니아', '노르발트', '몬테사', '트로비아', '셀레니아', '오스티아', '벨카르'];
   var CITIES = ['센트라', '노바시티', '포르텐', '아스테르', '크렌', '마린', '오르카', '루멘'];
@@ -51,9 +60,12 @@
     '취업': '취업하러 왔습니다.',
     '방문': '가족 만나러 왔어요.'
   };
-  var EXPIRED_DATES = ['2026.12.26', '2026.12.20', '2026.12.05', '2026.11.18', '2026.10.02', '2026.09.15', '2026.08.30', '2026.06.11', '2026.03.22', '2025.11.08', '2025.07.19'];
+  /* 만료일도 오늘(KST) 기준으로 생성 — 오늘 이전이면 만료(결격), 오늘 이후면 유효 */
+  var EXPIRED_OFFSETS = [1, 7, 22, 39, 55, 86, 103, 120, 150, 200, 260];
+  var EXPIRED_DATES = EXPIRED_OFFSETS.map(function (n) { return addDaysYmd(TODAY, -n); });
+  var VALID_EXPIRY_MIN = 30, VALID_EXPIRY_SPAN = 1400;
   var FORGED_SEALS = ['stars2', 'stars4', 'colorRed', 'colorPurple', 'broken', 'wrongText'];
-  var SEAL_DESC = { valid: '정상', stars2: '별 2개', stars4: '별 4개', colorRed: '붉은 잉크', colorPurple: '보라 잉크', broken: '깨진 테두리', wrongText: '국명 오류(고려민국)' };
+  var SEAL_DESC = { valid: '정상', stars2: '별 2개', stars4: '별 4개', colorRed: '붉은 잉크', colorPurple: '보라 잉크', broken: '바깥 링 끊김', wrongText: '국명 오류(고려민국)' };
   var MISMATCH_KINDS = ['glasses', 'hair', 'hairColor', 'beard', 'jaw'];
 
   var SKINS = ['#f2caa6', '#e7b48c', '#d09a6e', '#b07a52', '#8f6242', '#f7d9bf'];
@@ -68,10 +80,10 @@
   var EXPRESSIONS = ['calm', 'nervous', 'sweaty', 'smiling', 'calm', 'nervous'];
 
   var RULES = {
-    expiry: { icon: '📅', name: '여권 만료일 확인', desc: '여권 만료일이 오늘(2026.12.27) 이전이면 거부.' },
+    expiry: { icon: '📅', name: '여권 만료일 확인', desc: '여권 만료일이 오늘(' + TODAY + ') 이전이면 거부.' },
     name: { icon: '🪪', name: '이름 일치', desc: '신청서 이름이 여권 이름과 다르면 거부.' },
     face: { icon: '🧑', name: '얼굴 대조', desc: '손님 얼굴이 여권 사진과 다르면 거부.' },
-    seal: { icon: '🔵', name: '위조 도장 단속', desc: '여권 발급 도장이 공식 도장(별 3개·파란 잉크·대한민국)과 다르면 위조 — 거부.' },
+    seal: { icon: '🔵', name: '위조 도장 단속', desc: '여권 발급 도장이 공식 도장(쌍테두리·별 3개·바깥 링 온전·파란 잉크·“대한민국”)과 다르면 위조 — 거부.' },
     num: { icon: '🔢', name: '여권 번호 일치', desc: '신청서 여권 번호가 여권과 다르면 거부.' },
     city: { icon: '🏙️', name: '발급 도시 일치', desc: '신청서 여권 발급지가 여권 발급 도시와 다르면 거부.' },
     banned: { icon: '🚫', name: '금지 국가', desc: '금지 국가 국적(칼베론·제피르·발도라)은 즉시 거부.' },
@@ -104,7 +116,7 @@
   };
   function dayCfg(day) {
     var quota = Math.min(13, 6 + day);
-    var time = Math.max(90, 125 - day * 5);
+    var time = Math.max(105, 125 - day * 5); /* DAY 7+ 하한 90→105초로 완화 */
     var rent = 8000 + (day - 1) * 2000;
     var rules;
     if (day === 1) rules = ['expiry', 'name', 'face'];
@@ -114,22 +126,33 @@
     var dualChance = day >= 3 ? Math.min(0.30, 0.18 + 0.04 * (day - 3)) : 0;
     return { quota: quota, time: time, rent: rent, rules: rules, bribeChance: bribeChance, dualChance: dualChance };
   }
-  function roman(n) { var r = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII']; return r[n] || String(n); }
+  function roman(n) {
+    n = Math.max(0, Math.floor(n || 0));
+    if (!n) return '';
+    var map = [[1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'], [100, 'C'], [90, 'XC'], [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']];
+    var out = '';
+    for (var i = 0; i < map.length; i++) { while (n >= map[i][0]) { out += map[i][1]; n -= map[i][0]; } }
+    return out;
+  }
   function dayName(day) {
     if (day === 1) return '기본 심사';
     if (day === 2) return '위조 단속';
     if (day === 3) return '고위험 경계';
-    return '고위험 경계 ' + roman(Math.min(8, day - 2));
+    return '고위험 경계 ' + roman(day - 2);
   }
   function stayLimit(purpose) { return purpose === '관광' ? 15 : purpose === '출장' ? 30 : 90; }
 
   /* ---------------- storage ---------------- */
   var LS_SAVE = 'border_check_save_v1';
   var LS_MEMO = 'border_check_memos_v1';
+  var SAVE_V = 2;
 
-  function freshStats() { return { processed: 0, correct: 0, wrong: 0, flagged: 0, flagBonus: 0, comboBonus: 0, bribes: 0 }; }
+  function freshStats() { return { processed: 0, correct: 0, wrong: 0, flagged: 0, flagBonus: 0, comboBonus: 0, bribes: 0, timeouts: 0 }; }
   function freshSave() {
-    return { v: 1, day: 1, cash: 0, warnings: 0, highDay: 1, highCash: 0, stats: freshStats(), soundMuted: false };
+    return {
+      v: SAVE_V, day: 1, cash: 0, warnings: 0, highDay: 1, highCash: 0, stats: freshStats(), soundMuted: false,
+      phase: 'idle', shift: null, summary: null
+    };
   }
   var save = freshSave();
   var MEMOS = [];
@@ -144,19 +167,50 @@
       var raw = localStorage.getItem(LS_SAVE);
       if (raw) {
         var d = JSON.parse(raw);
-        if (d && d.v === 1) {
+        if (d && (d.v === 1 || d.v === 2)) {
           var base = freshSave();
           save = Object.assign(base, d);
+          save.v = SAVE_V;
           save.stats = Object.assign(freshStats(), d.stats || {});
           save.day = Math.max(1, parseInt(save.day, 10) || 1);
           save.cash = Number(save.cash) || 0;
-          save.warnings = Math.max(0, Math.min(2, parseInt(save.warnings, 10) || 0));
+          save.warnings = Math.max(0, Math.min(3, parseInt(save.warnings, 10) || 0));
           save.highDay = Math.max(1, parseInt(save.highDay, 10) || 1);
           save.highCash = Math.max(0, Number(save.highCash) || 0);
           save.soundMuted = !!save.soundMuted;
+          if (d.v !== SAVE_V) { save.phase = 'idle'; save.shift = null; save.summary = null; }
+          if (save.phase !== 'shift' && save.phase !== 'summary') { save.phase = 'idle'; save.shift = null; save.summary = null; }
+          if (save.phase === 'shift' && !(save.shift && save.shift.day)) save.phase = 'idle';
+          if (save.phase === 'summary' && !(save.summary && save.summary.day)) save.phase = 'idle';
+          if (save.phase === 'idle') { save.shift = null; save.summary = null; }
         }
       }
     } catch (e) { }
+  }
+  function serializeCur(c) {
+    if (!c) return null;
+    return {
+      no: c.no, name: c.name, nat: c.nat, city: c.city, num: c.num, birth: c.birth, issue: c.issue, expiry: c.expiry,
+      pName: c.pName, qName: c.qName, qCity: c.qCity, qNum: c.qNum, spPurpose: c.spPurpose, qPurpose: c.qPurpose,
+      speech: c.speech, stayDays: c.stayDays, stayLimit: c.stayLimit, sealKind: c.sealKind,
+      face: c.face, photoFace: c.photoFace, faceMismatch: c.faceMismatch, defects: c.defects,
+      bribe: c.bribe, bribeResolved: c.bribeResolved, bribed: c.bribed,
+      decided: c.decided, resolved: !!c.resolved, flags: Array.from(c.flags || [])
+    };
+  }
+  function reviveCur(o) {
+    if (!o) return null;
+    var c = Object.assign({}, o);
+    c.flags = new Set(o.flags || []);
+    c.resolved = !!o.resolved;
+    return c;
+  }
+  function snapshotShift() {
+    return {
+      day: state.day, quota: state.quota, timeMax: state.timeMax, timeLeft: Math.round(state.timeLeft * 10) / 10,
+      processed: state.processed, streak: state.streak, bestStreak: state.bestStreak, no: state.no,
+      shift: Object.assign(freshShift(), state.shift), cur: serializeCur(state.cur)
+    };
   }
   function writeSave() {
     save.day = state.day || 1;
@@ -164,6 +218,21 @@
     save.warnings = state.warnings || 0;
     save.highDay = Math.max(save.highDay || 1, state.day || 1);
     save.highCash = Math.max(save.highCash || 0, state.cash || 0);
+    if (state.stats) save.stats = state.stats;
+    if (state.phase === 'playing' || state.phase === 'citing') {
+      save.phase = 'shift';
+      save.shift = snapshotShift();
+      save.summary = null;
+    } else if (state.phase === 'summary' && state.summary) {
+      save.phase = 'summary';
+      save.shift = null;
+      save.summary = Object.assign({}, state.summary);
+    } else if (state.phase === 'intro' || state.phase === 'over') {
+      save.phase = 'idle';
+      save.shift = null;
+      save.summary = null;
+    }
+    /* phase==='title'이면 이어하기용 스냅샷(save.shift/summary)을 그대로 둔다 */
     try { localStorage.setItem(LS_SAVE, JSON.stringify(save)); } catch (e) { }
   }
   function loadMemos() {
@@ -181,9 +250,9 @@
     timeLeft: 120, timeMax: 120, streak: 0, bestStreak: 0,
     inspect: false, sel: null, selEl: null, focus: null,
     cur: null, no: 0, shift: freshShift(), busy: false, timeUpPending: false,
-    lines: [], stats: freshStats()
+    lines: [], stats: freshStats(), summary: null, citationThen: null
   };
-  function freshShift() { return { base: 0, combo: 0, flag: 0, bribe: 0, processed: 0, correct: 0, wrong: 0 }; }
+  function freshShift() { return { base: 0, combo: 0, flag: 0, bribe: 0, processed: 0, correct: 0, wrong: 0, timeoutPenalty: false }; }
 
   /* ---------------- audio ---------------- */
   var AU = { ctx: null, master: null, rain: null, muted: false };
@@ -568,7 +637,7 @@
 
     var birth = dateStr(1972 + Math.floor(rng() * 35), 1 + Math.floor(rng() * 12), 1 + Math.floor(rng() * 28));
     var issue = dateStr(2016 + Math.floor(rng() * 10), 1 + Math.floor(rng() * 12), 1 + Math.floor(rng() * 28));
-    var expiry = defSet.has('expiry') ? pick(EXPIRED_DATES) : dateStr(2027 + Math.floor(rng() * 7), 1 + Math.floor(rng() * 12), 1 + Math.floor(rng() * 28));
+    var expiry = defSet.has('expiry') ? pick(EXPIRED_DATES) : addDaysYmd(TODAY, VALID_EXPIRY_MIN + Math.floor(rng() * VALID_EXPIRY_SPAN));
 
     var sealKind = defSet.has('seal') ? pick(FORGED_SEALS) : 'valid';
 
@@ -660,6 +729,13 @@
     $('noteDate').textContent = TODAY;
     $('noteBan').textContent = BANNED.join('·');
     $('noteSeal').innerHTML = sealSVG('valid');
+    /* 아직 적용되지 않은 도장(DAY 2~)·체류(DAY 3~) 규칙은 흐리게 + 적용 DAY 표시 */
+    var sealSoon = state.day < 2, staySoon = state.day < 3;
+    $('fSealRef').classList.toggle('ruleSoon', sealSoon);
+    $('fRuleStay').classList.toggle('ruleSoon', staySoon);
+    $('sealHint').textContent = sealSoon ? 'DAY 2~ 적용 · 눌러서 확대' : '이 모양이 정본 · 눌러서 확대';
+    $('sealHint').classList.toggle('soon', sealSoon);
+    $('staySoon').classList.toggle('hidden', !staySoon);
   }
 
   function updateHUD() {
@@ -707,6 +783,8 @@
     $('floats').appendChild(d);
     setTimeout(function () { if (d.parentNode) d.parentNode.removeChild(d); }, 1250);
   }
+  /* 플로팅 문구 안전 위치(무대 좌표) — 창문 오른쪽 아래(말풍선·서류 글자·토스트와 겹치지 않음) */
+  var FX = 290, FY = 240;
   var verdictTimer = 0;
   function showVerdict(ok, title, sub) {
     var v = $('verdict');
@@ -793,14 +871,19 @@
       state.stats.flagged++;
       state.stats.flagBonus += 3000;
       addCash(3000, true);
-      floatAt('불일치 발견! +₩3,000', 150, 244 - (state.cur.flags.size - 1) * 26, 'flag');
+      floatAt('불일치 발견! +₩3,000', FX, FY - (state.cur.flags.size - 1) * 20, 'flag');
       toast('🔍 ' + DEFECT_LABEL[type] + ' 발견! +₩3,000', 'amber');
       sfx('ding');
     } else {
+      /* 일치하는 쌍을 지적한 경우: 무제한 훑기 방지용 소액 페널티(시간 -2초) */
+      state.timeLeft = Math.max(0.5, state.timeLeft - 2);
+      updateTimerUI();
       el.classList.add('shakeX');
       setTimeout(function () { el.classList.remove('shakeX'); }, 320);
-      toast('일치함 — 문제없는 항목이에요');
+      floatAt('-2초', FX, FY + 30, 'bad');
+      toast('일치함 — 문제없는 항목 (-2초)', 'bad');
       sfx('deny');
+      writeSave();
     }
   }
 
@@ -823,30 +906,65 @@
   function resetProgress() {
     var keep = { highDay: save.highDay, highCash: save.highCash, soundMuted: save.soundMuted };
     save = Object.assign(freshSave(), keep);
-    state.day = 1; state.cash = 0; state.warnings = 0; state.processed = 0; state.streak = 0;
+    state.day = 1; state.cash = 0; state.warnings = 0; state.processed = 0; state.streak = 0; state.bestStreak = 0;
+    state.summary = null; state.shift = freshShift(); state.timeUpPending = false; state.citationPending = false; state.citationThen = null;
     state.stats = save.stats;
     state.cur = null; state.no = 0; state.focus = null;
     $('passport').classList.remove('focus'); $('permit').classList.remove('focus'); $('focusBack').classList.add('hidden');
     writeSave(); updateHUD();
   }
 
+  /* 2회 탭 확인 버튼 (실수로 초기화·이탈하는 것 방지) */
+  function armConfirm(btn, confirmText, onConfirm) {
+    if (btn.dataset.armed === '1') {
+      clearTimeout(btn._armT);
+      btn.dataset.armed = '';
+      btn.classList.remove('armed');
+      if (btn.dataset.label) btn.textContent = btn.dataset.label;
+      onConfirm();
+      return;
+    }
+    btn.dataset.label = btn.textContent;
+    btn.dataset.armed = '1';
+    btn.classList.add('armed');
+    btn.textContent = confirmText;
+    clearTimeout(btn._armT);
+    btn._armT = setTimeout(function () {
+      if (btn.dataset.armed !== '1') return;
+      btn.dataset.armed = '';
+      btn.classList.remove('armed');
+      if (btn.dataset.label) btn.textContent = btn.dataset.label;
+    }, 2800);
+  }
+  function disarmConfirm(btn) {
+    if (btn.dataset.armed === '1') {
+      clearTimeout(btn._armT);
+      btn.dataset.armed = '';
+      btn.classList.remove('armed');
+      if (btn.dataset.label) btn.textContent = btn.dataset.label;
+    }
+  }
+
   function updateTitleUI() {
-    var progressed = save.day > 1 || save.cash > 0 || save.warnings > 0 || save.stats.processed > 0;
-    $('btnStart').textContent = progressed ? ('▶ 이어하기 (DAY ' + save.day + ' · ' + fmtW(save.cash) + ')') : '▶ 근무 시작';
+    var progressed = save.day > 1 || save.cash > 0 || save.warnings > 0 || save.stats.processed > 0 || save.phase === 'shift';
+    $('btnStart').textContent = progressed ? ('▶ 이어하기 (DAY ' + save.day + ' · ' + fmtW(save.cash) + ')') : '▶ 검문관 출근 (DAY 1)';
     $('btnNewGame').classList.toggle('hidden', !progressed);
+    disarmConfirm($('btnNewGame'));
+    $('btnNewGame').textContent = '처음부터 다시 시작';
     $('titleBestDay').textContent = '최고 기록 DAY ' + save.highDay;
-    $('titleBestCash').textContent = '최고 급여 ' + fmtW(save.highCash);
+    $('titleBestCash').textContent = '최고 누적 급여 ' + fmtW(save.highCash);
   }
 
   function beginDay(day) {
     state.day = day;
     var cfg = dayCfg(day);
     state.quota = cfg.quota; state.timeMax = cfg.time; state.timeLeft = cfg.time;
-    state.processed = 0; state.shift = freshShift(); state.streak = 0; state.busy = false; state.timeUpPending = false;
+    state.processed = 0; state.shift = freshShift(); state.streak = 0; state.bestStreak = 0; state.busy = false; state.timeUpPending = false;
+    state.summary = null; state.citationPending = false; state.citationThen = null;
     state.phase = 'intro'; state.focus = null;
     $('passport').classList.remove('focus'); $('permit').classList.remove('focus'); $('focusBack').classList.add('hidden');
+    $('summaryModal').classList.add('hidden');
     setInspect(false);
-    save.day = day; writeSave();
     applyDayRules(); updateHUD();
     $('diDay').textContent = 'DAY ' + day;
     $('diName').textContent = dayName(day);
@@ -855,19 +973,28 @@
     $('diRent').textContent = fmtW(cfg.rent);
     renderDayIntroRules(day);
     $('dayIntro').classList.remove('hidden');
+    writeSave();
     sfx('click');
   }
 
+  function updateDayRulesHint() {
+    var list = $('diRules'), fade = $('diRulesFade');
+    if (!list || !fade) return;
+    var overflow = list.scrollHeight > list.clientHeight + 2;
+    var atBottom = list.scrollTop + list.clientHeight >= list.scrollHeight - 4;
+    fade.classList.toggle('hidden', !(overflow && !atBottom));
+  }
+
   function renderDayIntroRules(day) {
-    var box = $('diRules'); box.innerHTML = '';
+    var box = $('diRules'); box.innerHTML = ''; box.scrollTop = 0;
     var cfg = dayCfg(day), prev = day > 1 ? dayCfg(day - 1).rules : [];
-    var list = day === 1 ? cfg.rules : cfg.rules.filter(function (t) { return prev.indexOf(t) < 0; });
+    var list = day === 1 ? cfg.rules.slice() : cfg.rules.filter(function (t) { return prev.indexOf(t) < 0; });
     $('diRuleHead').textContent = day === 1 ? '오늘의 심사 규칙' : (list.length ? '새로 추가된 규칙' : '오늘의 심사 규칙');
     if (!list.length) {
       var d0 = document.createElement('div'); d0.className = 'rbRule';
       d0.innerHTML = '<span class="ri">🔥</span><div><b>추가 규칙 없음 — 난이도 상승</b><span>모든 규칙이 유지됩니다. 손님·시간·생활비 압박이 더 강해졌습니다.</span></div>';
       box.appendChild(d0);
-      list = cfg.rules;
+      list = cfg.rules.slice();
     }
     list.forEach(function (t) {
       var R = RULES[t];
@@ -877,19 +1004,88 @@
     });
     if (day >= 3) {
       var d2 = document.createElement('div'); d2.className = 'rbRule' + (day === 3 ? ' new' : '');
-      d2.innerHTML = '<span class="ri">💰</span><div><b>뇌물 유혹 주의' + (day === 3 ? '<span class="rbTag">NEW</span>' : '') + '</b><span>손님이 봉투를 내밀면 거절하세요. 받고 결격자를 통과시키면 경고 + 벌금 ₩15,000.</span></div>';
+      d2.innerHTML = '<span class="ri">💰</span><div><b>뇌물 유혹 주의' + (day === 3 ? '<span class="rbTag">NEW</span>' : '') + '</b><span>손님이 봉투를 내밀면 거절하세요. 받고 결격자를 통과시키면 경고 +1 · 벌금 ₩15,000.</span></div>';
       box.appendChild(d2);
     }
+    /* DAY 2·3: 기존 규칙이 계속 적용된다는 안내 한 줄 */
+    var kn = $('diKeepNote');
+    if (day >= 2) {
+      kn.innerHTML = '📌 <b>기존 규칙이 계속 적용됩니다</b>' + (day === 2 || day === 3 ? ' (DAY ' + (day - 1) + '까지의 심사 규칙)' : '');
+      kn.classList.remove('hidden');
+    } else {
+      kn.innerHTML = '';
+      kn.classList.add('hidden');
+    }
+    /* 스크롤 힌트 갱신(레이아웃 후) */
+    updateDayRulesHint();
+    requestAnimationFrame(updateDayRulesHint);
+    setTimeout(updateDayRulesHint, 60);
   }
 
   function startShift() {
     $('dayIntro').classList.add('hidden');
     state.phase = 'playing';
     state.timeLeft = state.timeMax; state.timeUpPending = false; state.no = 0; state.busy = false;
-    state.shift = freshShift(); state.processed = 0; state.streak = 0;
+    state.shift = freshShift(); state.processed = 0; state.streak = 0; state.bestStreak = 0;
+    state.summary = null; state.citationPending = false; state.citationThen = null;
     setInspect(false); setFocus(null);
     updateHUD();
     nextTraveler();
+  }
+
+  /* 저장된 진행 상태(shift) 시각 복원 — 새로고침 후 이어하기 시 급여 중복 적립 없이 그 지점부터 계속 */
+  function restoreFlagVisuals(cur) {
+    if (!cur || !cur.flags || !cur.flags.size) return;
+    cur.flags.forEach(function (type) {
+      var pair = PAIRS[type]; if (!pair) return;
+      var ea = document.querySelector('.fi[data-field="' + pair[0] + '"]');
+      var eb = document.querySelector('.fi[data-field="' + pair[1] + '"]');
+      if (ea) { ea.classList.add('flagged'); addBadge(ea); }
+      if (eb) { eb.classList.add('flagged'); addBadge(eb); }
+      state.lines.push(pair.slice());
+    });
+    redrawLines();
+  }
+  function resumeShift() {
+    var sh = save.shift;
+    if (!sh || !sh.day) return false;
+    var cfg = dayCfg(sh.day);
+    state.day = sh.day; state.quota = sh.quota || cfg.quota; state.timeMax = sh.timeMax || cfg.time;
+    state.timeLeft = Math.max(0.5, (Number(sh.timeLeft) || cfg.time));
+    state.processed = sh.processed || 0; state.streak = sh.streak || 0; state.bestStreak = sh.bestStreak || 0; state.no = sh.no || 0;
+    state.shift = Object.assign(freshShift(), sh.shift || {});
+    state.phase = 'playing'; state.busy = false; state.timeUpPending = false;
+    state.citationPending = false; state.citationThen = null; state.focus = null; state.summary = null;
+    $('passport').classList.remove('focus'); $('permit').classList.remove('focus'); $('focusBack').classList.add('hidden');
+    $('summaryModal').classList.add('hidden');
+    setInspect(false);
+    clearTimeout(state.bribeTimer);
+    state.cur = reviveCur(sh.cur);
+    state.sel = null; state.selEl = null; state.lines = [];
+    if (state.cur) {
+      renderTraveler(state.cur);
+      if (state.cur.decided && state.cur.resolved) {
+        /* 판정 계산이 끝난 상태에서 새로고침됐으면 결과만 정리하고 다음으로 */
+        state.busy = true;
+        updateHUD();
+        writeSave();
+        advanceAfterDecision();
+        return true;
+      }
+      state.cur.decided = null; state.cur.resolved = false;
+      restoreFlagVisuals(state.cur);
+      if (state.cur.bribe && !state.cur.bribeResolved) {
+        var c = state.cur;
+        state.bribeTimer = setTimeout(function () {
+          if (state.cur === c && state.phase === 'playing' && !c.decided && !c.bribeResolved) openBribe();
+        }, 700);
+      }
+    } else {
+      nextTraveler();
+    }
+    updateHUD();
+    writeSave();
+    return true;
   }
 
   function nextTraveler() {
@@ -928,8 +1124,9 @@
     cur.bribeResolved = true; cur.bribed = true;
     state.shift.bribe += 15000; state.stats.bribes++;
     addCash(15000, true);
-    floatAt('뒷돈 +₩15,000', 150, 215, '');
+    floatAt('뒷돈 +₩15,000', FX, FY, '');
     sfx('cash');
+    writeSave();
     setTimeout(function () { doStamp('허가', true); }, 260);
   }
   function rejectBribe() {
@@ -938,6 +1135,7 @@
     cur.bribeResolved = true;
     toast('정직한 심사 — 규정대로 판정하세요!', 'good');
     sfx('click');
+    writeSave();
   }
 
   function shakeStage() {
@@ -952,7 +1150,7 @@
     if (fromBribe && !$('bribeModal').classList.contains('hidden')) { $('bribeModal').classList.add('hidden'); }
     state.busy = true;
     var cur = state.cur;
-    cur.decided = kind;
+    cur.decided = kind; cur.resolved = false;
     if (state.inspect) setInspect(false);
     clearSel();
     var sm = $('stampMark');
@@ -964,14 +1162,17 @@
     sfx('stamp');
     shakeStage();
     vibrate(22);
-    setTimeout(function () { sm.className = 'hidden'; }, 820);
-    setTimeout(function () { resolveDecision(); }, 650);
+    writeSave();
+    setTimeout(function () { sm.className = 'hidden'; }, 700);
+    setTimeout(function () { resolveDecision(); }, 560);
   }
 
   function resolveDecision() {
-    var cur = state.cur; if (!cur) return;
+    var cur = state.cur; if (!cur || cur.resolved) return;
     var kind = cur.decided, sh = state.shift, has = cur.defects.length > 0;
     var correct = (kind === '허가' && !has) || (kind === '거부' && has);
+    cur.resolved = true;
+    state.processed++; sh.processed++; state.stats.processed++;
     if (correct) {
       var gain = 5000, comboB = 0;
       if (!cur.bribed) {
@@ -983,9 +1184,11 @@
       sh.base += 5000; sh.combo += comboB; sh.correct++;
       state.stats.correct++;
       if (comboB) state.stats.comboBonus += comboB;
-      addCash(gain, true);
-      floatAt('+₩' + fmtN(gain), 152, 232, '');
-      if (cur.flags.size) floatAt('지적 보너스 적립 ₩' + fmtN(cur.flags.size * 3000), 152, 206, 'flag');
+      state.cash += gain;
+      updateHUD();
+      var cc = $('chipCash'); cc.classList.remove('pop'); void cc.offsetWidth; cc.classList.add('pop');
+      floatAt('+₩' + fmtN(gain), FX, FY, '');
+      if (cur.flags.size) floatAt('지적 보너스 적립 ₩' + fmtN(cur.flags.size * 3000), FX, FY - 28, 'flag');
       var reasons = cur.defects.map(function (d) { return d.label; }).join(' · ');
       var sub = '';
       if (kind === '거부') sub = '사유: ' + reasons;
@@ -993,12 +1196,13 @@
       if (comboB) sub += ' · 콤보 +₩' + fmtN(comboB);
       showVerdict(true, (kind === '허가' ? '✓ 허가 승인' : '✓ 거부 정확'), sub);
       sfx('ok');
-      afterVerdict(1150);
+      writeSave();
+      afterVerdict(950);
     } else {
       state.warnings++; state.stats.wrong++; state.streak = 0; sh.wrong++;
       var body, title = '오판정!';
       if (cur.bribed && has) {
-        addCash(-15000, false); sh.bribe -= 15000;
+        state.cash -= 15000; sh.bribe -= 15000;
         title = '뇌물 수수 적발!';
         body = '<b>뇌물을 받고 결격자</b>(' + cur.defects.map(function (d) { return escapeHtml(d.label); }).join(' · ') + ')를 통과시켰습니다.<br>벌금 <b>₩15,000</b> 몰수 · 경고 +1';
       } else if (kind === '허가') {
@@ -1007,19 +1211,22 @@
         body = '<b>결격 사유가 없는 손님</b>을 거부했습니다.<br>손님: “' + escapeHtml(cur.speech) + '”';
       }
       updateHUD();
-      showCitation(title, body);
+      showCitation(title, body, { then: 'verdict' });
+      writeSave();
     }
   }
 
-  function showCitation(title, body) {
-    $('citWarn').textContent = '경고 ' + state.warnings + '/3';
+  function showCitation(title, body, opts) {
+    opts = opts || {};
+    $('citWarn').textContent = opts.warn || ('경고 ' + state.warnings + '/3');
     $('citTitle').textContent = title;
     $('citBody').innerHTML = body;
     $('citTime').textContent = TODAY;
     $('citationModal').classList.remove('hidden');
-    sfx('buzz');
+    sfx(opts.sfx || 'buzz');
     vibrate([30, 40, 30]);
     state.citationPending = true;
+    state.citationThen = opts.then || 'verdict';
   }
   var citTimer = 0;
   function closeCitation(skip) {
@@ -1027,65 +1234,112 @@
     state.citationPending = false;
     clearTimeout(citTimer);
     $('citationModal').classList.add('hidden');
-    if (!skip) afterVerdict(120);
+    var then = state.citationThen; state.citationThen = null;
+    if (then === 'over') { gameOver(); return; }
+    if (then === 'timeout') { finishTimeout(); return; }
+    if (!skip) afterVerdict(90);
   }
   function afterVerdict(delay) {
-    var run = function () {
-      state.busy = false;
-      state.shift.processed++; state.processed++; state.stats.processed++;
-      updateHUD();
-      writeSave();
-      if (state.warnings >= 3) { gameOver(); return; }
-      if ((state.timeUpPending && state.timeLeft <= 0) || state.timeLeft <= 0) { endShift('time'); return; }
-      if (state.processed >= state.quota) { endShift('quota'); return; }
-      nextTraveler();
-    };
+    var run = function () { state.busy = false; advanceAfterDecision(); };
     if (delay > 0) setTimeout(run, delay); else run();
+  }
+  function advanceAfterDecision() {
+    state.busy = false;
+    updateHUD();
+    if (state.warnings >= 3) { gameOver(); return; }
+    if (state.processed >= state.quota) { endShift('quota'); return; }
+    if (state.timeLeft <= 0 || state.timeUpPending) { applyTimeoutAndEnd(); return; }
+    nextTraveler();
+  }
+  function finishTimeout() {
+    if (state.warnings >= 3) { gameOver(); return; }
+    endShift('time');
+  }
+  /* 목표 인원 미달로 시간이 끝나면 경고 +1 — 방치로 무한 통과 방지 */
+  function applyTimeoutAndEnd() {
+    if (state.phase !== 'playing') return;
+    var cfg = dayCfg(state.day);
+    if (state.processed >= cfg.quota) { endShift('quota'); return; }
+    state.busy = false;
+    state.timeUpPending = true;
+    setInspect(false); setFocus(null);
+    clearTimeout(state.bribeTimer);
+    $('bribeModal').classList.add('hidden');
+    if (!state.shift.timeoutPenalty) {
+      state.shift.timeoutPenalty = true;
+      state.warnings = Math.min(3, state.warnings + 1);
+      state.stats.timeouts = (state.stats.timeouts || 0) + 1;
+    }
+    updateHUD();
+    if (state.warnings >= 3) {
+      state.phase = 'citing';
+      writeSave();
+      showCitation('⏱ 시간 초과 — 해고', '목표 <b>' + cfg.quota + '명</b> 중 <b>' + state.processed + '명</b>만 심사했습니다.<br>목표 인원 미달로 <b>경고 +1</b> — 경고 3/3 누적.', { warn: '경고 3/3', then: 'over' });
+      writeSave();
+      return;
+    }
+    endShift('time');
   }
 
   function endShift(reason) {
-    if (state.phase !== 'playing' && state.phase !== 'citing') { /* allow only during playing */ }
     if (state.phase !== 'playing') return;
     state.phase = 'summary';
     state.busy = false;
     state.pendingBribe = null;
+    state.citationPending = false; state.citationThen = null;
     setInspect(false); setFocus(null);
     clearTimeout(state.bribeTimer);
     $('bribeModal').classList.add('hidden');
+    $('citationModal').classList.add('hidden');
     var cfg = dayCfg(state.day), sh = state.shift;
     var rent = cfg.rent;
-    addCash(-rent, false);
+    state.cash -= rent;
     var plus = sh.base + sh.combo + sh.flag + sh.bribe;
     var net = plus - rent;
-    $('sumDay').textContent = 'DAY ' + state.day;
-    $('sumDayName').textContent = dayName(state.day);
-    $('sumProcessed').textContent = state.processed + '명';
-    $('sumCorrect').textContent = sh.correct;
-    $('sumWarn').textContent = sh.wrong;
-    var rows = '';
-    rows += '<div class="sumLine plus"><span>기본 급여 (정확 ' + sh.correct + '건 × ₩5,000)</span><b>+' + fmtW(sh.base) + '</b></div>';
-    if (sh.flag) rows += '<div class="sumLine plus"><span>불일치 지적 보너스</span><b>+' + fmtW(sh.flag) + '</b></div>';
-    if (sh.combo) rows += '<div class="sumLine plus"><span>콤보 보너스 (최고 연속 ' + state.bestStreak + ')</span><b>+' + fmtW(sh.combo) + '</b></div>';
-    if (sh.bribe) rows += '<div class="sumLine plus"><span>뒷돈 수수</span><b>+' + fmtW(sh.bribe) + '</b></div>';
-    if (reason === 'time') rows += '<div class="sumLine"><span>⏱ 근무 시간 종료 (' + state.processed + '/' + cfg.quota + '명 심사)</span><b>—</b></div>';
-    rows += '<div class="sumLine minus"><span>생활비 (숙소·식비)</span><b>-' + fmtW(rent) + '</b></div>';
-    rows += '<div class="sumLine total"><span>오늘 순이익</span><b>' + (net >= 0 ? '+' : '') + fmtW(net) + '</b></div>';
-    $('sumBody').innerHTML = rows;
-    $('sumCash').textContent = fmtW(state.cash);
-    $('btnNextDay').textContent = '다음 날 (DAY ' + (state.day + 1) + ') →';
+    var sum = {
+      day: state.day, reason: reason, processed: state.processed, quota: cfg.quota,
+      correct: sh.correct, wrong: sh.wrong, base: sh.base, flag: sh.flag, combo: sh.combo, bribe: sh.bribe,
+      rent: rent, net: net, bestStreak: state.bestStreak, cash: state.cash, warnings: state.warnings,
+      timeoutPenalty: !!sh.timeoutPenalty
+    };
+    state.summary = sum;
+    renderSummary(sum);
     $('summaryModal').classList.remove('hidden');
     sfx('bell');
+    updateHUD();
     writeSave();
+  }
+
+  function renderSummary(sum) {
+    $('sumDay').textContent = 'DAY ' + sum.day;
+    $('sumDayName').textContent = dayName(sum.day);
+    $('sumProcessed').textContent = sum.processed + '명';
+    $('sumCorrect').textContent = sum.correct;
+    $('sumWarn').textContent = sum.wrong;
+    var rows = '';
+    rows += '<div class="sumLine plus"><span>기본 급여 (정확 ' + sum.correct + '건 × ₩5,000)</span><b>+' + fmtW(sum.base) + '</b></div>';
+    if (sum.flag) rows += '<div class="sumLine plus"><span>불일치 지적 보너스</span><b>+' + fmtW(sum.flag) + '</b></div>';
+    if (sum.combo) rows += '<div class="sumLine plus"><span>콤보 보너스 (최고 연속 ' + sum.bestStreak + ')</span><b>+' + fmtW(sum.combo) + '</b></div>';
+    if (sum.bribe) rows += '<div class="sumLine plus"><span>뒷돈 수수</span><b>+' + fmtW(sum.bribe) + '</b></div>';
+    if (sum.reason === 'time') rows += '<div class="sumLine warnline"><span>⏱ 근무 시간 종료 (' + sum.processed + '/' + sum.quota + '명 심사)' + (sum.timeoutPenalty ? ' · 목표 미달 경고 +1' : '') + '</span><b>—</b></div>';
+    rows += '<div class="sumLine minus"><span>생활비 (숙소·식비)</span><b>-' + fmtW(sum.rent) + '</b></div>';
+    rows += '<div class="sumLine total"><span>오늘 순이익</span><b>' + (sum.net >= 0 ? '+' : '') + fmtW(sum.net) + '</b></div>';
+    $('sumBody').innerHTML = rows;
+    $('sumCash').textContent = fmtW(sum.cash);
+    $('sumWarnTotal').textContent = sum.warnings + '/3';
+    $('sumWarnSum').classList.toggle('hot', sum.warnings >= 2);
+    $('btnNextDay').textContent = '다음 날 (DAY ' + (sum.day + 1) + ') →';
   }
 
   function gameOver() {
     state.phase = 'over';
     state.busy = false;
     state.pendingBribe = null;
+    state.summary = null;
     setInspect(false); setFocus(null);
     clearTimeout(state.bribeTimer); clearTimeout(citTimer);
-    state.citationPending = false;
-    ['bribeModal', 'citationModal', 'summaryModal', 'ruleModal', 'pauseModal', 'dayIntro'].forEach(function (id) { $(id).classList.add('hidden'); });
+    state.citationPending = false; state.citationThen = null;
+    ['bribeModal', 'citationModal', 'summaryModal', 'ruleModal', 'pauseModal', 'dayIntro', 'sealModal'].forEach(function (id) { $(id).classList.add('hidden'); });
     writeSave(); /* records high before reset */
     var reachedDay = state.day, totalCash = state.cash;
     var totalAns = state.stats.correct + state.stats.wrong;
@@ -1099,7 +1353,7 @@
     /* reset progression, keep records & mute */
     var keep = { highDay: save.highDay, highCash: save.highCash, soundMuted: save.soundMuted };
     save = Object.assign(freshSave(), keep);
-    state.day = 1; state.cash = 0; state.warnings = 0; state.processed = 0; state.streak = 0; state.stats = save.stats;
+    state.day = 1; state.cash = 0; state.warnings = 0; state.processed = 0; state.streak = 0; state.bestStreak = 0; state.stats = save.stats;
     writeSave(); updateHUD();
     $('overModal').classList.remove('hidden');
     sfx('buzz');
@@ -1132,9 +1386,32 @@
   }
 
   function anyModalOpen() {
-    var ids = ['ruleModal', 'pauseModal', 'citationModal', 'summaryModal', 'overModal', 'dayIntro', 'titleScreen', 'bribeModal', 'memoWrap'];
+    var ids = ['ruleModal', 'sealModal', 'pauseModal', 'citationModal', 'summaryModal', 'overModal', 'dayIntro', 'titleScreen', 'bribeModal', 'memoWrap'];
     for (var i = 0; i < ids.length; i++) { if (!$(ids[i]).classList.contains('hidden')) return true; }
     return false;
+  }
+
+  /* ---------- 정본 도장 확대 보기 ---------- */
+  function buildSealForge() {
+    var grid = $('sealForge');
+    if (grid.dataset.built === '1') return;
+    FORGED_SEALS.forEach(function (k) {
+      var d = document.createElement('div'); d.className = 'sf';
+      d.innerHTML = sealSVG(k) + '<b>' + escapeHtml(SEAL_DESC[k]) + '</b>';
+      grid.appendChild(d);
+    });
+    grid.dataset.built = '1';
+  }
+  function openSealModal() {
+    $('sealBig').innerHTML = sealSVG('valid');
+    buildSealForge();
+    $('sealModal').classList.remove('hidden');
+    sfx('paper');
+  }
+  function closeSealModal() {
+    if ($('sealModal').classList.contains('hidden')) return;
+    $('sealModal').classList.add('hidden');
+    sfx('click');
   }
 
   /* ============================================================
@@ -1147,12 +1424,10 @@
     return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
   }
   function memoCtxList() {
-    var cur = state.cur;
-    var ans = cur ? (cur.defects.length ? cur.defects.map(function (d) { return d.type; }).join(',') : '정상') + (cur.bribe ? '+뇌물' : '') : '없음';
+    /* 정답·내부 키는 노출하지 않는다(치팅·개발 정보 유출 방지) */
     return [
       'DAY ' + state.day + ' · 손님 #' + (state.no || 0),
       '현금 ' + fmtW(state.cash) + ' · 경고 ' + state.warnings + '/3',
-      '정답: ' + ans,
       '진행 ' + state.processed + '/' + state.quota + ' · 남은 ' + fmtTime(state.timeLeft),
       '뷰포트 ' + window.innerWidth + '×' + window.innerHeight + ' · ' + Math.round(scale * 100) + '%'
     ];
@@ -1240,7 +1515,7 @@
   /* ============================================================
      TIMER LOOP
      ============================================================ */
-  var lastNow = 0, lastTickSec = -1, lastModalOpen = null;
+  var lastNow = 0, lastTickSec = -1, lastModalOpen = null, lastSaveSec = -1;
   function loop(now) {
     var dt = lastNow ? Math.min(0.25, (now - lastNow) / 1000) : 0;
     lastNow = now;
@@ -1261,18 +1536,18 @@
         updateTimerUI();
         var sec = Math.ceil(state.timeLeft);
         if (state.timeLeft <= 10 && sec !== lastTickSec) { lastTickSec = sec; sfx('tick'); }
+        /* 타이머 1초마다 현재 진행 상태 저장(새로고침 시 남은 시간 복원용) */
+        if (sec !== lastSaveSec) { lastSaveSec = sec; writeSave(); }
       }
-    } else { lastTickSec = -1; }
+    } else { lastTickSec = -1; lastSaveSec = -1; }
     requestAnimationFrame(loop);
   }
   function onTimeUp() {
     if (state.phase !== 'playing') return;
     state.timeUpPending = true;
     if (state.busy || state.citationPending) return;
-    if (state.cur && !state.cur.decided) {
-      /* current traveler stays pending? Shift ends immediately when time runs out */
-      endShift('time');
-    } else endShift('time');
+    if (state.cur && state.cur.decided && !state.cur.resolved) return; /* 도장 쾅 애니메이션 중 */
+    applyTimeoutAndEnd();
   }
 
   /* ============================================================
@@ -1280,16 +1555,26 @@
      ============================================================ */
   function fitStage() {
     var vw = window.innerWidth, vh = window.innerHeight;
-    var sc = Math.min(vw / 390, vh / 844);
+    var DESIGN_W = 390, DESIGN_H = 844, COMPACT_MIN_H = 740;
+    var sc = Math.min(vw / DESIGN_W, vh / DESIGN_H);
+    var stageH = DESIGN_H;
+    /* 작은 휴대폰 세로 화면(360x640·375x667 등)은 전체를 한없이 축소하기보다
+       창문 영역을 줄여 글자·터치 크기를 키운다 (9:16 고정 = 넓은 화면은 그대로) */
+    if (vw <= 480 && (vh / DESIGN_H) < (vw / DESIGN_W)) {
+      var sc2 = Math.min(vw / DESIGN_W, vh / COMPACT_MIN_H);
+      if (sc2 > sc) { sc = sc2; stageH = Math.min(DESIGN_H, vh / sc); }
+    }
     if (!isFinite(sc) || sc <= 0) sc = 1;
     scale = sc;
     var wide = (vw / vh) > (390 / 844 + 0.06);
     document.body.classList.toggle('wide', wide);
     document.documentElement.setAttribute('data-wide', wide ? 'true' : 'false');
-    var tx = (vw - 390 * sc) / 2, ty = (vh - 844 * sc) / 2;
+    var tx = (vw - 390 * sc) / 2, ty = (vh - stageH * sc) / 2;
     var tf = 'translate(' + tx.toFixed(2) + 'px,' + ty.toFixed(2) + 'px) scale(' + sc.toFixed(4) + ')';
     stage.style.setProperty('--stf', tf);
     stage.style.transform = tf;
+    stage.style.setProperty('--sh', stageH.toFixed(2) + 'px');
+    stage.style.height = stageH.toFixed(2) + 'px';
     var probe = $('safeProbe'), cs = getComputedStyle(probe);
     var sat = (parseFloat(cs.paddingTop) || 0) / sc;
     var sab = (parseFloat(cs.paddingBottom) || 0) / sc;
@@ -1334,6 +1619,7 @@
         onFieldTap(fi.dataset.field, fi);
         return;
       }
+      if (t.closest && t.closest('#fSealRef')) { openSealModal(); return; }
       if (t.closest && t.closest('#ruleNote')) { openRulebook(); return; }
       if (t.closest && t.closest('#focusBack')) { setFocus(null); return; }
       if (!state.inspect && !anyModalOpen()) {
@@ -1346,22 +1632,36 @@
     $('btnMemo').addEventListener('click', function () { openMemo(); });
     $('btnSound').addEventListener('click', function () { toggleSound(); });
     $('btnPause').addEventListener('click', function () {
-      if (state.phase === 'playing') { sfx('click'); $('pauseModal').classList.remove('hidden'); }
+      if (state.phase === 'playing') {
+        sfx('click');
+        disarmConfirm($('btnPauseTitle'));
+        $('btnPauseTitle').textContent = '🏠 처음 화면';
+        writeSave();
+        $('pauseModal').classList.remove('hidden');
+      }
       else openRulebook();
     });
-    $('btnResume').addEventListener('click', function () { $('pauseModal').classList.add('hidden'); sfx('click'); });
-    $('btnPauseRules').addEventListener('click', function () { $('pauseModal').classList.add('hidden'); openRulebook(); });
+    $('btnResume').addEventListener('click', function () { disarmConfirm($('btnPauseTitle')); $('pauseModal').classList.add('hidden'); sfx('click'); });
+    $('btnPauseRules').addEventListener('click', function () { disarmConfirm($('btnPauseTitle')); $('pauseModal').classList.add('hidden'); openRulebook(); });
     $('btnPauseTitle').addEventListener('click', function () {
-      $('pauseModal').classList.add('hidden');
-      writeSave();
-      state.phase = 'title';
-      updateTitleUI();
-      $('titleScreen').classList.remove('hidden');
-      sfx('click');
+      armConfirm($('btnPauseTitle'), '⚠ 한 번 더 누르면 처음 화면으로', function () {
+        $('pauseModal').classList.add('hidden');
+        writeSave();
+        state.phase = 'title';
+        updateTitleUI();
+        $('titleScreen').classList.remove('hidden');
+        sfx('click');
+      });
     });
     $('rbClose').addEventListener('click', function () { $('ruleModal').classList.add('hidden'); sfx('click'); });
     $('ruleModal').addEventListener('click', function (e) { if (e.target === $('ruleModal')) $('ruleModal').classList.add('hidden'); });
     $('pauseModal').addEventListener('click', function (e) { if (e.target === $('pauseModal')) $('pauseModal').classList.add('hidden'); });
+    /* 정본 도장 확대 팝업 */
+    $('sealClose').addEventListener('click', closeSealModal);
+    $('sealModal').addEventListener('click', function (e) { if (e.target === $('sealModal')) closeSealModal(); });
+    $('rbSealBox').addEventListener('click', function () { openSealModal(); });
+    /* 근무일지 규칙 목록 스크롤 힌트 */
+    $('diRules').addEventListener('scroll', updateDayRulesHint);
 
     /* dock */
     $('btnInspect').addEventListener('click', function () {
@@ -1385,7 +1685,9 @@
     $('btnNextDay').addEventListener('click', function () {
       $('summaryModal').classList.add('hidden');
       sfx('click');
-      beginDay(state.day + 1);
+      var next = state.day + 1;
+      state.summary = null;
+      beginDay(next);
     });
 
     /* game over */
@@ -1401,16 +1703,20 @@
     /* title */
     $('btnStart').addEventListener('click', function () {
       initAudio(); applyMute();
-      var progressed = save.day > 1 || save.cash > 0 || save.warnings > 0 || save.stats.processed > 0;
       $('titleScreen').classList.add('hidden');
+      /* 영업 중 새로고침/일시정지 후 이어하기 → 저장된 진행 그대로 복원(급여 중복 적립 없음) */
+      if (save.phase === 'shift' && save.shift && resumeShift()) { sfx('click'); return; }
+      var progressed = save.day > 1 || save.cash > 0 || save.warnings > 0 || save.stats.processed > 0;
       if (progressed) { beginDay(save.day); }
       else { resetProgress(); beginDay(1); }
     });
     $('btnNewGame').addEventListener('click', function () {
       initAudio(); applyMute();
-      $('titleScreen').classList.add('hidden');
-      resetProgress();
-      beginDay(1);
+      armConfirm($('btnNewGame'), '⚠ 한 번 더 누르면 처음부터 다시 시작', function () {
+        $('titleScreen').classList.add('hidden');
+        resetProgress();
+        beginDay(1);
+      });
     });
 
     /* bribe */
@@ -1445,12 +1751,13 @@
     window.addEventListener('keydown', function (e) {
       if (e.key === 'Escape') {
         if (!$('memoWrap').classList.contains('hidden')) closeMemo();
+        else if (!$('sealModal').classList.contains('hidden')) closeSealModal();
         else if (!$('ruleModal').classList.contains('hidden')) $('ruleModal').classList.add('hidden');
         else if (!$('pauseModal').classList.contains('hidden')) $('pauseModal').classList.add('hidden');
         else if (state.focus) setFocus(null);
         else if (state.inspect) setInspect(false);
       }
-      if (!$('memoWrap').classList.contains('hidden') || !$('ruleModal').classList.contains('hidden')) return;
+      if (!$('memoWrap').classList.contains('hidden') || !$('ruleModal').classList.contains('hidden') || !$('sealModal').classList.contains('hidden')) return;
       if (state.phase === 'playing' && !state.busy) {
         if (e.key === '1' || e.key === 'z' || e.key === 'Z') doStamp('거부');
         if (e.key === '2' || e.key === 'x' || e.key === 'X') doStamp('허가');
@@ -1484,6 +1791,23 @@
     state.day = save.day; state.cash = save.cash; state.warnings = save.warnings; state.stats = save.stats;
     var cfg = dayCfg(state.day);
     state.quota = cfg.quota; state.timeMax = cfg.time; state.timeLeft = cfg.time;
+
+    /* 정산서가 저장돼 있으면 새로고침 후에도 정산서를 바로 복원해 다음 날로 진행 가능 */
+    if (save.phase === 'summary' && save.summary) {
+      var sm = save.summary;
+      state.day = sm.day; state.cash = sm.cash; state.warnings = sm.warnings;
+      state.phase = 'summary'; state.summary = sm;
+      state.quota = sm.quota || cfg.quota; state.processed = sm.processed || 0; state.timeLeft = 0;
+      applyDayRules(); updateHUD();
+      var demo0 = makeTraveler(state.day, 1, { defects: [], expression: 'nervous' }, true);
+      state.cur = demo0; state.no = 0;
+      renderTraveler(demo0);
+      renderSummary(sm);
+      $('summaryModal').classList.remove('hidden');
+      requestAnimationFrame(loop);
+      return;
+    }
+
     state.phase = 'title';
     applyDayRules(); updateHUD(); updateTitleUI();
     /* demo traveler behind title */
@@ -1504,9 +1828,17 @@
         citationPending: !!state.citationPending, shift: Object.assign({}, state.shift),
         stats: Object.assign({}, state.stats), no: state.no, muted: !!save.soundMuted,
         modalOpen: anyModalOpen(), scale: scale,
-        wide: document.body.classList.contains('wide')
+        wide: document.body.classList.contains('wide'),
+        today: TODAY,
+        summary: state.summary ? Object.assign({}, state.summary) : null,
+        savedPhase: save.phase
       };
     },
+    dayCfg: function (n) { return dayCfg(n); },
+    dayName: function (n) { return dayName(n); },
+    saved: function () { try { return JSON.parse(localStorage.getItem(LS_SAVE) || 'null'); } catch (e) { return null; } },
+    openSealModal: openSealModal,
+    resumeShift: resumeShift,
     traveler: function () {
       var c = state.cur; if (!c) return null;
       return {
@@ -1529,6 +1861,7 @@
       clearBadges();
       renderTraveler(cur);
       if (cur.bribe) { setTimeout(function () { if (state.cur === cur && state.phase === 'playing' && !cur.decided && !cur.bribeResolved) openBribe(); }, 300); }
+      writeSave();
       return this.traveler();
     },
     setTime: function (s) { state.timeLeft = Math.max(0, s); updateTimerUI(); },

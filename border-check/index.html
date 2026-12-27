@@ -29,7 +29,7 @@ body.wide{background:radial-gradient(ellipse at 50% 40%, #232823 0%, #12140f 62%
 body.wide::before{content:''; position:fixed; inset:0; background:repeating-linear-gradient(90deg, rgba(255,255,255,.014) 0 2px, transparent 2px 90px); pointer-events:none;}
 
 #stage{
-  position:fixed; left:0; top:0; width:390px; height:844px; transform-origin:0 0; overflow:hidden;
+  position:fixed; left:0; top:0; width:390px; height:var(--sh,844px); transform-origin:0 0; overflow:hidden;
   background:#191c17; transform:var(--stf,none);
   display:flex; flex-direction:column;
 }
@@ -75,9 +75,9 @@ body.wide #stage{
   box-shadow:0 -1px 0 rgba(255,255,255,.06) inset, 0 2px 6px rgba(0,0,0,.4); z-index:25;
 }
 .bandTitle{font-size:14px; font-weight:900; letter-spacing:.14em; color:#d8d0b8; text-shadow:0 1px 0 #000, 0 0 8px rgba(255,220,150,.12);}
-.bandTools{position:absolute; right:6px; top:2px; display:flex; gap:3px;}
+.bandTools{position:absolute; right:5px; top:1px; display:flex; gap:3px;}
 .toolBtn{
-  width:30px; height:30px; border-radius:7px; display:flex; align-items:center; justify-content:center; font-size:14px; line-height:1;
+  width:32px; height:32px; border-radius:8px; display:flex; align-items:center; justify-content:center; font-size:15px; line-height:1;
   background:linear-gradient(180deg,#3c4239,#20241f); border:1px solid rgba(255,255,255,.13); box-shadow:0 1px 0 rgba(255,255,255,.1) inset, 0 2px 4px rgba(0,0,0,.4);
   position:relative;
 }
@@ -87,7 +87,7 @@ body.wide #stage{
 
 /* ================= WINDOW ================= */
 #win{
-  flex:none; height:calc(264px - var(--sat)); padding:7px 12px 0; position:relative; z-index:20;
+  flex:1 1 auto; min-height:0; padding:7px 12px 0; position:relative; z-index:20;
   background:
     radial-gradient(120% 90% at 50% 0%, rgba(255,255,255,.05), transparent 60%),
     repeating-linear-gradient(0deg, rgba(0,0,0,.07) 0 1px, transparent 1px 26px),
@@ -165,22 +165,28 @@ body.wide #stage{
 #ruleNote{
   position:absolute; left:8px; top:-2px; width:172px; z-index:6; transform:rotate(-1.6deg); transform-origin:50% 0;
   background:linear-gradient(180deg,#f8e38f 0%,#f0d574 70%,#e4c55b 100%);
-  border-radius:2px 3px 4px 3px; padding:14px 8px 6px 9px; color:#2a230d; text-align:left;
+  border-radius:2px 3px 4px 3px; padding:12px 8px 5px 9px; color:#2a230d; text-align:left;
   box-shadow:0 3px 7px rgba(0,0,0,.55), inset 0 0 0 1px rgba(120,90,20,.25), inset 0 -8px 14px rgba(160,120,30,.18);
 }
 #ruleNote::before{content:''; position:absolute; left:50%; top:-6px; width:38px; height:13px; transform:translateX(-50%) rotate(-2deg);
   background:linear-gradient(180deg, rgba(235,235,215,.78), rgba(200,200,180,.62)); box-shadow:0 1px 2px rgba(0,0,0,.35); border-radius:1px;}
 #ruleNote::after{content:''; position:absolute; right:0; bottom:0; width:16px; height:16px;
   background:linear-gradient(315deg, #3a2415 0%, #3a2415 45%, #cfae45 50%, #ecd271 100%); border-radius:0 0 3px 0; opacity:.9;}
-.noteTitle{font-size:13px; font-weight:900; letter-spacing:.02em; display:flex; align-items:baseline; justify-content:space-between; margin-bottom:2px;}
+.noteTitle{font-size:13px; font-weight:900; letter-spacing:.02em; display:flex; align-items:baseline; justify-content:space-between; margin-bottom:1px;}
 .noteTitle .tMore{font-size:8.5px; font-weight:800; color:#7a6420; letter-spacing:0;}
-.noteRow{position:relative; display:flex; align-items:center; gap:3px; font-size:11.5px; font-weight:800; line-height:1.25; padding:1.5px 0; white-space:nowrap;}
+.noteRow{position:relative; display:flex; align-items:center; gap:3px; font-size:11.5px; font-weight:800; line-height:1.22; padding:1px 0; white-space:nowrap;}
 .noteRow .ico{font-size:10px;}
 #fBanRef{font-size:11px; font-weight:900; color:#8c1f16;}
-.noteSealRow{position:relative; display:flex; align-items:center; gap:5px; margin-top:1px;}
-.noteSealRow svg{width:42px; height:42px; display:block;}
-.noteSealRow .sLbl{font-size:10px; font-weight:900; color:#5c4a12; line-height:1.2; text-align:left;}
+.noteRow.stayRow{align-items:flex-start;}
+.noteRow.stayRow .ico{line-height:1.25;}
+#noteStay{display:block; font-size:9.6px; line-height:1.22; letter-spacing:-.015em; white-space:normal; font-weight:900;}
+.soonTag{display:inline-flex; align-items:center; height:15px; padding:0 4px; border-radius:8px; background:#8c1f16; color:#fff7e8; font-size:8px; font-weight:900; letter-spacing:.01em; margin-left:3px; vertical-align:1px; white-space:nowrap;}
+.fi.ruleSoon{opacity:.52; filter:saturate(.45);}
+.noteSealRow{position:relative; display:flex; align-items:center; gap:5px; margin-top:1px; cursor:pointer;}
+.noteSealRow svg{width:36px; height:36px; display:block;}
+.noteSealRow .sLbl{font-size:9.8px; font-weight:900; color:#5c4a12; line-height:1.18; text-align:left;}
 .noteSealRow .sLbl small{display:block; font-size:8px; font-weight:800; color:#7a6420;}
+.noteSealRow .sLbl small.soon{color:#8c1f16;}
 
 /* ---- passport ---- */
 #passport{left:10px; top:126px; width:190px; height:232px; z-index:3; transform:rotate(-1.1deg);}
@@ -275,7 +281,7 @@ body.wide #stage{
 #toast.bad{color:#ffb3a6; border-color:rgba(255,110,90,.55);}
 #toast.amber{color:#ffe08a; border-color:rgba(255,200,90,.6);}
 
-#floats{position:absolute; inset:0; pointer-events:none; z-index:40; overflow:hidden;}
+#floats{position:absolute; inset:0; pointer-events:none; z-index:45; overflow:hidden;}
 .floatTxt{position:absolute; left:0; top:0; transform:translate(-50%,-50%); font-weight:900; white-space:nowrap;
   text-shadow:0 2px 0 rgba(0,0,0,.65), 0 0 10px rgba(0,0,0,.5); animation:floatUp 1.15s ease-out forwards; font-size:17px; color:#ffe27a;}
 .floatTxt.flag{color:#ff9c86; font-size:13px;}
@@ -310,7 +316,13 @@ body.wide #stage{
 #stage.inspect-on .fi.fiA::before{content:''; position:absolute; inset:-4px; z-index:2;}
 #stage.inspect-on .fi.sel1{outline:2.5px solid #ffd24a !important; box-shadow:0 0 0 3px rgba(255,190,60,.45), 0 0 14px rgba(255,190,60,.8) !important; background-color:rgba(255,210,80,.16); animation:none;}
 #stage.inspect-on .fi.flagged{outline:2.5px solid #ff4d3a !important; animation:none; box-shadow:0 0 10px rgba(255,70,50,.6) !important;}
-.flagBadge{position:absolute; top:-8px; right:-6px; z-index:9; background:#e23324; color:#fff; font-size:8px; font-weight:900; padding:1.5px 4.5px; border-radius:6px; letter-spacing:.02em; box-shadow:0 1px 4px rgba(0,0,0,.6); border:1px solid #ffd9d2; white-space:nowrap; pointer-events:none; line-height:1.2;}
+.flagBadge{position:absolute; top:50%; right:2px; transform:translateY(-50%); z-index:9; background:#e23324; color:#fff; font-size:8px; font-weight:900; padding:1.5px 4.5px; border-radius:8px; letter-spacing:.02em; box-shadow:0 1px 4px rgba(0,0,0,.6); border:1px solid #ffd9d2; white-space:nowrap; pointer-events:none; line-height:1.2;}
+#ruleNote .flagBadge{top:50%; right:auto; left:calc(100% + 4px); transform:translateY(-62%);}
+#traveler .flagBadge{top:-4px; right:auto; left:-4px; transform:none;}
+#speech .flagBadge{top:auto; bottom:-13px; right:auto; left:8px; transform:none;}
+#fPPhoto .flagBadge{top:auto; bottom:-5px; right:-4px; left:auto; transform:none;}
+#fPExpiry .flagBadge{top:-4px; right:-4px; transform:none;}
+#fPSeal .flagBadge{top:-12px; right:-1px; transform:none; font-size:7.5px; padding:1.5px 3.5px;}
 @keyframes fiPulse{0%,100%{outline-color:rgba(255,176,60,.98);}50%{outline-color:rgba(255,200,110,.35);}}
 
 #lines{position:fixed; inset:0; width:100vw; height:100vh; pointer-events:none; z-index:90; overflow:visible;}
@@ -371,7 +383,7 @@ body.wide #stage{
 }
 .card h2{margin:0 0 4px; font-size:19px; font-weight:900; letter-spacing:.02em; color:#fff3d6; text-align:center;}
 .card h3{margin:10px 0 4px; font-size:12.5px; font-weight:900; color:#ffd98a; letter-spacing:.04em;}
-.card p{margin:0; font-size:12px; line-height:1.5; color:#ddd4bf;}
+.card p{margin:0; font-size:12px; line-height:1.5; color:#ddd4bf; word-break:keep-all; overflow-wrap:break-word;}
 .btnBig{
   display:flex; align-items:center; justify-content:center; width:100%; min-height:46px; border-radius:10px; font-size:15px; font-weight:900; letter-spacing:.02em;
   background:linear-gradient(180deg,#ffd47a 0%,#f09a36 100%); color:#2a1608; border:1px solid #ffe8bd; box-shadow:0 3px 0 #7c4a12, 0 5px 10px rgba(0,0,0,.4);
@@ -380,16 +392,22 @@ body.wide #stage{
 .btnBig.dim{background:linear-gradient(180deg,#454b44,#2b302a); color:#e6dcc4; border-color:rgba(255,255,255,.16); box-shadow:0 3px 0 #14170f, 0 5px 10px rgba(0,0,0,.4);}
 .btnBig.red{background:linear-gradient(180deg,#e06a5a,#a42a22); color:#fff2ee; border-color:#ffb1a4; box-shadow:0 3px 0 #4c0f0b;}
 .btnBig.green{background:linear-gradient(180deg,#4fc486,#1f7a4b); color:#effff5; border-color:#9ce8bb; box-shadow:0 3px 0 #0c3a20;}
+.btnBig.armed{background:linear-gradient(180deg,#ff8a72,#d04a34); color:#fff6f2; border-color:#ffd0c4; box-shadow:0 3px 0 #6b1c10, 0 5px 10px rgba(0,0,0,.4);}
 .cardBtns{display:flex; gap:8px; margin-top:12px;}
 .cardBtns .btnBig{flex:1;}
 
 /* day intro rule rows on dark card */
 #diRules .rbRule{border-bottom-color:rgba(255,255,255,.1);}
-#diRules .rbRule span{color:#b9b29c;}
+#diRules .rbRule div > span{color:#b9b29c;}
 #diRules .rbRule b{color:#fff3d6;}
 #diRules .rbRule .ri{background:#3e463b; color:#ffe2a0;}
 #diRules .rbRule.new{background:rgba(255,196,80,.14);}
 #diRules .rbRule.new .ri{background:#b4650e; color:#fff;}
+#diRules .rbRule .rbTag{color:#fff;}
+.dayRulesWrap{position:relative;}
+.dayRulesFade{position:absolute; left:0; right:0; bottom:4px; height:36px; pointer-events:none; border-radius:0 0 6px 6px; display:flex; align-items:flex-end; justify-content:center; padding-bottom:3px; font-size:10px; font-weight:900; color:#ffd98a; letter-spacing:.02em; text-shadow:0 1px 0 #000; background:linear-gradient(180deg, rgba(29,33,28,0) 0%, rgba(29,33,28,.86) 55%, rgba(29,33,28,.98) 100%);}
+.dayKeepNote{margin:3px 2px 2px; font-size:10.5px; font-weight:800; color:#b9b29c; line-height:1.35; word-break:keep-all;}
+.dayKeepNote b{color:#ffe2a0;}
 
 /* rulebook card (paper look) */
 .ruleCard{background:linear-gradient(180deg,#f7efd9 0%,#eadcba 100%); color:#2b2413; border-color:rgba(90,70,30,.5);}
@@ -397,15 +415,31 @@ body.wide #stage{
 .ruleCard .rbSub{text-align:center; font-size:10px; font-weight:800; color:#6b5b36; letter-spacing:.06em; margin-bottom:6px;}
 .rbRule{display:flex; gap:7px; align-items:flex-start; padding:5px 0; border-bottom:1px dashed rgba(80,62,30,.35);}
 .rbRule .ri{flex:none; width:20px; height:20px; border-radius:5px; background:#2b2413; color:#f4e9c8; font-size:11px; display:flex; align-items:center; justify-content:center; font-weight:900;}
-.rbRule b{display:block; font-size:12px; font-weight:900; line-height:1.3;}
-.rbRule span{display:block; font-size:10.5px; font-weight:700; color:#5c4d2c; line-height:1.35;}
+.rbRule b{display:block; font-size:12px; font-weight:900; line-height:1.3; word-break:keep-all;}
+.rbRule div > span{display:block; font-size:10.5px; font-weight:700; color:#5c4d2c; line-height:1.35; word-break:keep-all; overflow-wrap:break-word;}
 .rbRule.new{background:rgba(255,196,80,.25); border-radius:5px; padding-left:4px; padding-right:4px;}
 .rbRule.new .ri{background:#b4650e;}
-.rbTag{display:inline-block; font-size:8px; font-weight:900; background:#c2301f; color:#fff; border-radius:4px; padding:0 4px; margin-left:4px; vertical-align:1px;}
-.rbSealBox{display:flex; align-items:center; gap:10px; margin-top:8px; padding:7px 9px; border-radius:8px; background:rgba(30,50,90,.09); border:1.5px dashed rgba(30,60,110,.5);}
+.rbRule .rbTag, .rbTag{display:inline-flex; align-items:center; width:auto; max-width:max-content; height:15px; line-height:1; font-size:8px; font-weight:900; background:#c2301f; color:#fff; border-radius:8px; padding:0 6px; margin-left:5px; vertical-align:1px; letter-spacing:.03em; white-space:nowrap; flex:none;}
+.rbSealBox{display:flex; align-items:center; gap:10px; margin-top:8px; padding:7px 9px; border-radius:8px; background:rgba(30,50,90,.09); border:1.5px dashed rgba(30,60,110,.5); cursor:pointer;}
+.rbSealBox:active{background:rgba(30,50,90,.16);}
 .rbSealBox svg{width:74px; height:74px; flex:none;}
 .rbSealBox .st b{display:block; font-size:12px; font-weight:900; color:#1d3a6b;}
-.rbSealBox .st span{display:block; font-size:10px; font-weight:700; color:#41527a; line-height:1.4;}
+.rbSealBox .st span{display:block; font-size:10px; font-weight:700; color:#41527a; line-height:1.4; word-break:keep-all;}
+.rbSealBox .st .zoomLbl{display:inline-flex; align-items:center; margin-top:3px; padding:1px 7px; border-radius:8px; background:#1d3a6b; color:#f6efd9; font-size:9px; font-weight:900;}
+/* seal zoom modal */
+.sealCard{background:linear-gradient(180deg,#2f342d 0%,#1d211c 100%);}
+.sealBig{display:flex; justify-content:center; margin:2px 0 8px;}
+.sealBig svg{width:172px; height:172px; display:block; background:radial-gradient(circle at 50% 45%, #fbf5e3 0%, #efe3c3 78%, #e3d3ab 100%); border-radius:14px; padding:8px; box-shadow:inset 0 0 0 1px rgba(90,70,30,.4), 0 6px 16px rgba(0,0,0,.45);}
+.sealConds{display:grid; grid-template-columns:1fr 1fr; gap:5px;}
+.sealConds .sc{background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.1); border-radius:8px; padding:5px 7px;}
+.sealConds .sc b{display:block; font-size:11.5px; font-weight:900; color:#ffe2a0; line-height:1.25;}
+.sealConds .sc span{display:block; font-size:9.8px; font-weight:700; color:#cfc6b0; line-height:1.35; word-break:keep-all;}
+.sealConds .sc.wide{grid-column:1 / -1;}
+.sealForgeNote{font-size:10px; font-weight:800; color:#ffb3a6; margin:0 0 5px;}
+.sealForge{display:grid; grid-template-columns:repeat(3,1fr); gap:6px;}
+.sealForge .sf{background:rgba(200,60,45,.12); border:1px solid rgba(255,110,90,.35); border-radius:9px; padding:4px 2px 5px; text-align:center;}
+.sealForge .sf svg{width:54px; height:54px; display:block; margin:0 auto 2px; background:#f4ecd6; border-radius:9px; padding:2px;}
+.sealForge .sf b{display:block; font-size:9px; font-weight:900; color:#ffb3a6; line-height:1.25; word-break:keep-all;}
 .rbMeta{display:flex; flex-wrap:wrap; gap:5px; margin-top:8px;}
 .rbMeta span{font-size:10px; font-weight:900; padding:3px 7px; border-radius:6px; background:#2b2413; color:#f4e9c8;}
 .rbMeta span.ban{background:#9c2219;}
@@ -414,7 +448,7 @@ body.wide #stage{
 
 /* pause card */
 .pauseCard .optRow{display:flex; gap:8px; margin-top:8px;}
-.pauseCard .optRow .btnBig{flex:1; font-size:13px; min-height:40px;}
+.pauseCard .optRow .btnBig{flex:1; font-size:13px; min-height:44px;}
 
 /* citation */
 .citCard{
@@ -425,7 +459,7 @@ body.wide #stage{
 .citHead{display:flex; align-items:center; justify-content:center; gap:8px; font-size:16px; font-weight:900; color:#a5261b; letter-spacing:.08em;}
 .citHead span{font-size:10px; font-weight:900; padding:2px 7px; border-radius:8px; background:#a5261b; color:#fff; letter-spacing:0;}
 .citTitle{font-size:18px; font-weight:900; margin:6px 0 3px; color:#2b1408;}
-.citBody{font-size:12px; font-weight:800; line-height:1.5; color:#4a2d1a; background:rgba(190,60,40,.08); border:1px dashed rgba(160,50,30,.45); border-radius:6px; padding:6px 8px;}
+.citBody{font-size:12px; font-weight:800; line-height:1.5; color:#4a2d1a; background:rgba(190,60,40,.08); border:1px dashed rgba(160,50,30,.45); border-radius:6px; padding:6px 8px; word-break:keep-all; overflow-wrap:break-word;}
 .citBody b{color:#a5261b;}
 .citFoot{display:flex; justify-content:space-between; align-items:center; margin-top:8px; font-size:9px; font-weight:800; color:#7a5a40;}
 .citCard .btnBig{margin-top:8px; min-height:40px; font-size:14px;}
@@ -447,6 +481,12 @@ body.wide #stage{
 .sumLine.total b{font-size:17px; color:#ffe08a;}
 .sumCash{margin-top:6px; text-align:center; font-size:11px; font-weight:800; color:#b9b29c;}
 .sumCash b{color:#ffe08a;}
+.sumCash .sumNote{font-size:9.5px; font-weight:700; color:#a9a28e;}
+.sumWarnSum{margin-top:3px; text-align:center; font-size:10.5px; font-weight:800; color:#d8b48a;}
+.sumWarnSum b{color:#ffd08a;}
+.sumWarnSum.hot b{color:#ff9d8c;}
+.sumLine.warnline span{color:#ffb3a6;}
+.sumLine.warnline b{color:#ff9d8c;}
 .overCard{border-top:4px solid #c2301f;}
 .overCard h2{color:#ffb1a4;}
 .overStamp{display:inline-block; margin:2px auto 6px; padding:3px 12px; border:2.5px double #e0483a; color:#e0483a; font-size:20px; font-weight:900; letter-spacing:.16em; transform:rotate(-5deg); border-radius:4px;}
@@ -477,7 +517,7 @@ body.wide #stage{
 .dayMeta div{flex:1; border-radius:8px; background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.1); padding:5px 3px; text-align:center;}
 .dayMeta small{display:block; font-size:9px; font-weight:800; color:#a9a28e;}
 .dayMeta b{display:block; font-size:14px; font-weight:900; color:#fff0cc;}
-.dayRules{max-height:230px; overflow-y:auto; margin-bottom:4px;}
+.dayRules{max-height:222px; overflow-y:auto; margin-bottom:4px; overscroll-behavior:contain; -webkit-overflow-scrolling:touch;}
 .dayRules .rbRule{padding:4px 0;}
 
 /* bribe */
@@ -499,20 +539,20 @@ body.wide #stage{
 #memoHead{display:flex; align-items:center; gap:7px; padding:8px 11px 5px; flex:none;}
 #memoHead .t{flex:1; font-size:15px; font-weight:900; color:#fff4dc;}
 #memoCount{font-size:10.5px; font-weight:900; color:#2a1608; background:#ffc768; border-radius:8px; padding:2px 8px; white-space:nowrap;}
-#memoHeadClose{width:34px; height:34px; border-radius:10px; background:rgba(255,255,255,.1); color:#ffe8c2; font-size:15px; font-weight:900; flex:none;}
+#memoHeadClose{width:38px; height:38px; border-radius:10px; background:rgba(255,255,255,.1); color:#ffe8c2; font-size:15px; font-weight:900; flex:none;}
 #memoBody{flex:1; min-height:0; overflow-y:auto; -webkit-overflow-scrolling:touch; overscroll-behavior:contain; touch-action:pan-y; padding:5px 11px 6px;}
 #memoCtx{display:flex; flex-wrap:wrap; gap:4px; margin-bottom:5px;}
 #memoCtx span{font-size:9.5px; font-weight:800; padding:2px 7px; border-radius:8px; background:rgba(255,255,255,.08); color:#e6dcc8; white-space:nowrap;}
 #memoCtx .ctxMain{background:#ffc768; color:#2a1608;}
 #memoCats{display:flex; flex-wrap:wrap; gap:4px; margin-bottom:5px;}
-.catChip{min-height:30px; padding:0 10px; border-radius:10px; border:1px solid rgba(255,255,255,.14); background:rgba(255,255,255,.05); font-size:11px; font-weight:800; color:#e3d8c4;}
+.catChip{min-height:34px; padding:0 11px; border-radius:10px; border:1px solid rgba(255,255,255,.14); background:rgba(255,255,255,.05); font-size:11px; font-weight:800; color:#e3d8c4;}
 .catChip.on{background:linear-gradient(180deg,#ffd27a,#f2913a); border-color:#ffe8bd; color:#2a1608;}
 #memoText{display:block; width:100%; max-width:100%; box-sizing:border-box; min-width:0; min-height:52px; resize:none; border:1px solid rgba(255,200,120,.3); border-radius:11px; background:rgba(255,255,255,.07); padding:7px 9px; font-family:inherit; font-size:16px; line-height:1.45; color:#fff7ea; -webkit-text-fill-color:#fff7ea; caret-color:#ffb347; -webkit-appearance:none; appearance:none; outline:none; white-space:pre-wrap; word-break:break-word; overflow-wrap:anywhere; overflow-x:hidden; overflow-y:auto; -webkit-user-select:text; user-select:text; touch-action:auto;}
 #memoText:focus{border-color:#ffb347; background:rgba(255,255,255,.1); box-shadow:0 0 0 2px rgba(255,180,90,.3);}
 #memoText::placeholder{color:#9a9184; -webkit-text-fill-color:#9a9184;}
 #memoText::selection{background:#ffc768; color:#2a1608;}
 .memoSaveRow{display:flex; gap:5px; margin-top:5px;}
-#memoSave{flex:1; min-height:38px; border-radius:11px; border:1px solid #ffe8bd; background:linear-gradient(180deg,#ffd27a,#f2913a); box-shadow:0 2px 0 rgba(90,45,10,.5); font-weight:900; font-size:13px; color:#2a1608;}
+#memoSave{flex:1; min-height:42px; border-radius:11px; border:1px solid #ffe8bd; background:linear-gradient(180deg,#ffd27a,#f2913a); box-shadow:0 2px 0 rgba(90,45,10,.5); font-weight:900; font-size:13px; color:#2a1608;}
 #memoSave:active{transform:translateY(1.5px); box-shadow:none;}
 .memoHint{min-height:15px; margin:3px 1px 0; font-size:10.5px; font-weight:800; color:#ff9a8a;}
 .memoListTitle{margin:2px 1px 0; font-size:10.5px; font-weight:800; color:#bfb6a6;}
@@ -520,7 +560,7 @@ body.wide #stage{
 .memoHd{display:flex; align-items:center; gap:5px;}
 .memoCat{font-size:9.5px; font-weight:900; color:#2a1608; background:#ffc768; border-radius:7px; padding:1.5px 6px; white-space:nowrap;}
 .memoTs{flex:1; min-width:0; font-size:9.5px; font-weight:800; color:#a79e8e; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
-.memoDel{min-height:28px; min-width:40px; padding:0 7px; border-radius:7px; border:1px solid rgba(255,120,100,.5); background:rgba(255,80,60,.16); color:#ffb0a2; font-size:10px; font-weight:900; flex:none;}
+.memoDel{min-height:32px; min-width:44px; padding:0 8px; border-radius:7px; border:1px solid rgba(255,120,100,.5); background:rgba(255,80,60,.16); color:#ffb0a2; font-size:10px; font-weight:900; flex:none;}
 .memoMeta{font-size:9px; font-weight:700; color:#a79e8e; margin-top:3px; line-height:1.4; word-break:break-word;}
 .memoText{font-size:12px; color:#fff4dc; margin-top:2px; line-height:1.45; white-space:pre-wrap; word-break:break-word; -webkit-user-select:text; user-select:text;}
 .memoEmpty{text-align:center; font-size:10.5px; font-weight:700; color:#a79e8e; padding:12px 4px; line-height:1.5; white-space:pre-line;}
@@ -531,7 +571,7 @@ body.wide #stage{
 #memoConfirm button{min-height:32px; padding:0 10px; border-radius:8px; border:1px solid rgba(255,255,255,.16); background:rgba(255,255,255,.1); font-size:10.5px; font-weight:900; color:#fff4dc;}
 #memoConfirm button.danger{background:#d9534f; border-color:#ff9a8a; color:#fff;}
 #memoFoot{display:flex; gap:5px; padding:7px 11px 8px; border-top:1px solid rgba(255,255,255,.08); background:rgba(0,0,0,.15); flex:none;}
-#memoFoot button{flex:1; min-height:38px; border-radius:11px; border:1px solid rgba(255,255,255,.14); background:rgba(255,255,255,.08); font-weight:900; font-size:11.5px; color:#ffe8c2;}
+#memoFoot button{flex:1; min-height:42px; border-radius:11px; border:1px solid rgba(255,255,255,.14); background:rgba(255,255,255,.08); font-weight:900; font-size:11.5px; color:#ffe8c2;}
 #memoFoot button.gold{background:linear-gradient(180deg,#ffd27a,#f2913a); border-color:#ffe8bd; color:#2a1608; flex:1.35;}
 #memoFoot button.danger{border-color:rgba(255,120,100,.45); background:rgba(255,80,60,.16); color:#ffb0a2;}
 #memoFoot button:active{transform:translateY(1.5px);}
@@ -552,7 +592,7 @@ body.wide #stage{
   <!-- ============ HUD ============ -->
   <div id="hud">
     <div class="hudChip" id="chipDay"><span class="cKey">DAY</span><span id="hudDay">1</span><span id="hudQuota">0/7</span></div>
-    <div class="hudChip grow" id="chipCash"><span class="cKey">급여</span><span id="hudCash">₩0</span></div>
+    <div class="hudChip grow" id="chipCash"><span class="cKey">누적 급여</span><span id="hudCash">₩0</span></div>
     <div class="hudChip" id="chipWarn"><span class="cKey">경고</span><span id="hudWarn">0/3</span><span class="dots"><i></i><i></i><i></i></span></div>
     <div class="hudChip" id="chipTime"><span class="clock">⏱</span><span id="hudTime">02:00</span></div>
   </div>
@@ -686,11 +726,15 @@ body.wide #stage{
     <div id="ruleNote" role="button" aria-label="오늘의 규칙 (탭하여 규칙서 열기)">
       <div class="noteTitle">오늘의 규칙<span class="tMore">자세히 ›</span></div>
       <div class="noteRow fi" data-field="ruleDate" id="fRuleDate"><span class="ico">📅</span><span id="noteDate">2026.12.27</span></div>
-      <div class="noteRow fi" data-field="ruleStay" id="fRuleStay">⏳ <span id="noteStay">관광≤15·출장≤30일</span></div>
+      <div class="noteRow stayRow fi" data-field="ruleStay" id="fRuleStay">
+        <span class="ico">⏳</span>
+        <span id="noteStay">관광≤15·출장≤30<br>유학/취업/방문≤90</span>
+        <span class="soonTag" id="staySoon">DAY 3~</span>
+      </div>
       <div class="noteRow fi" data-field="banRef" id="fBanRef">🚫 <span id="noteBan">칼베론·제피르·발도라</span></div>
-      <div class="noteSealRow fi" data-field="sealRef" id="fSealRef">
+      <div class="noteSealRow fi" data-field="sealRef" id="fSealRef" role="button" aria-label="공식 발급 도장 크게 보기">
         <span id="noteSeal"></span>
-        <span class="sLbl">공식 발급 도장<small>이 모양이 정본</small></span>
+        <span class="sLbl">공식 발급 도장<small id="sealHint">이 모양이 정본 · 눌러서 확대</small></span>
       </div>
     </div>
 
@@ -739,9 +783,9 @@ body.wide #stage{
     <div id="focusBack" class="hidden"></div>
     <div id="stampMark" class="hidden"><span>허가</span></div>
     <div id="verdict" class="hidden"></div>
-    <div id="floats"></div>
   </div>
 
+  <div id="floats"></div>
   <div id="toast"></div>
 
   <!-- ============ DOCK ============ -->
@@ -768,13 +812,31 @@ body.wide #stage{
       <h2>오늘의 규칙 — DAY <span id="rbDay">1</span></h2>
       <div class="rbSub" id="rbDayName">기본 심사 · 유효 날짜 2026.12.27</div>
       <div id="rbRules"></div>
-      <div class="rbSealBox">
+      <div class="rbSealBox" id="rbSealBox" role="button" aria-label="공식 발급 도장 크게 보기">
         <span id="rbSeal"></span>
-        <div class="st"><b>공식 발급 도장 (정본)</b><span>여권의 발급 도장이 이 모양·색과 다르면 위조입니다.<br>정본: 별 3개 · 파란 잉크 · “대한민국”</span></div>
+        <div class="st"><b>공식 발급 도장 (정본)</b><span>여권의 발급 도장이 이 모양·색과 다르면 위조입니다.<br>쌍테두리 · 별 3개 · 바깥 링 온전 · 파란 잉크 · “대한민국”<br>아래 “출입국관리”</span><span class="zoomLbl">🔍 눌러서 크게 보기</span></div>
       </div>
       <div class="rbMeta" id="rbMeta"></div>
       <div class="rbFoot">MADE BY 강석</div>
       <div class="cardBtns"><button id="rbClose" class="btnBig">확인 (닫기)</button></div>
+    </div>
+  </div>
+
+  <!-- ============ SEAL ZOOM MODAL ============ -->
+  <div id="sealModal" class="modal hidden">
+    <div class="card sealCard">
+      <h2>공식 발급 도장 — 정본</h2>
+      <div class="sealBig" id="sealBig"></div>
+      <div class="sealConds">
+        <div class="sc"><b>① 쌍테두리</b><span>바깥 굵은 원 + 안쪽 점선 원</span></div>
+        <div class="sc"><b>② 별 3개</b><span>윗줄 별이 정확히 3개</span></div>
+        <div class="sc"><b>③ 바깥 링 온전함</b><span>원이 끊기거나 기울지 않음</span></div>
+        <div class="sc"><b>④ 파란 잉크</b><span>짙은 남색 — 붉은·보라 잉크는 위조</span></div>
+        <div class="sc wide"><b>⑤ 문구 “대한민국”</b><span>가운데 “대한민국”, 아래 “출입국관리”와 밑 호까지 이 모양 그대로</span></div>
+      </div>
+      <h3>이런 도장은 위조</h3>
+      <div class="sealForge" id="sealForge"></div>
+      <div class="cardBtns"><button id="sealClose" class="btnBig">확인 (닫기)</button></div>
     </div>
   </div>
 
@@ -813,10 +875,11 @@ body.wide #stage{
       <div class="sumStats">
         <div><small>심사 손님</small><b id="sumProcessed">0명</b></div>
         <div><small>정확</small><b id="sumCorrect">0</b></div>
-        <div><small>경고</small><b id="sumWarn">0</b></div>
+        <div><small>오늘 경고</small><b id="sumWarn">0</b></div>
       </div>
       <div id="sumBody"></div>
-      <div class="sumCash">누적 급여 <b id="sumCash">₩0</b></div>
+      <div class="sumCash">누적 급여 <b id="sumCash">₩0</b> <span class="sumNote">(생활비 차감 후)</span></div>
+      <div class="sumWarnSum" id="sumWarnSum">누적 경고 <b id="sumWarnTotal">0/3</b></div>
       <div class="cardBtns"><button id="btnNextDay" class="btnBig">다음 날 →</button></div>
     </div>
   </div>
@@ -832,7 +895,7 @@ body.wide #stage{
         <div><small>심사 손님</small><b id="overProcessed">0</b></div>
         <div><small>정확도</small><b id="overAcc">0%</b></div>
       </div>
-      <div class="sumLine total"><span>총 급여</span><b id="overCash">₩0</b></div>
+      <div class="sumLine total"><span>총 누적 급여</span><b id="overCash">₩0</b></div>
       <div class="sumCash">최고 기록 — DAY <b id="overHighDay">1</b> · <b id="overHighCash">₩0</b></div>
       <div class="cardBtns"><button id="btnRestart" class="btnBig">다시 시작 (DAY 1)</button></div>
     </div>
@@ -850,8 +913,12 @@ body.wide #stage{
         <div><small>생활비</small><b id="diRent">₩8,000</b></div>
       </div>
       <h3 id="diRuleHead">오늘의 심사 규칙</h3>
-      <div class="dayRules" id="diRules"></div>
-      <div class="cardBtns"><button id="btnGo" class="btnBig">▶ 근무 시작</button></div>
+      <div class="dayRulesWrap">
+        <div class="dayRules" id="diRules"></div>
+        <div class="dayRulesFade hidden" id="diRulesFade"><span>↓ 스크롤하여 전체 규칙 보기</span></div>
+      </div>
+      <div class="dayKeepNote hidden" id="diKeepNote">📌 <b>기존 규칙이 계속 적용됩니다</b></div>
+      <div class="cardBtns"><button id="btnGo" class="btnBig">▶ 오늘 근무 시작</button></div>
     </div>
   </div>
 
@@ -880,8 +947,8 @@ body.wide #stage{
         <div><b>🔴</b>거부 도장<br>결격자는 거부</div>
         <div><b>🟢</b>허가 도장<br>정상 손님은 허가</div>
       </div>
-      <div class="titleBest"><span id="titleBestDay">최고 기록 DAY 1</span><span id="titleBestCash">최고 급여 ₩0</span></div>
-      <button id="btnStart" class="btnBig">▶ 근무 시작</button>
+      <div class="titleBest"><span id="titleBestDay">최고 기록 DAY 1</span><span id="titleBestCash">최고 누적 급여 ₩0</span></div>
+      <button id="btnStart" class="btnBig">▶ 검문관 출근 (DAY 1)</button>
       <button id="btnNewGame" class="btnBig dim hidden">처음부터 다시 시작</button>
       <div class="madeBy">MADE BY 강석</div>
     </div>
@@ -922,6 +989,6 @@ body.wide #stage{
 </div>
 <svg id="lines" aria-hidden="true"></svg>
 <div id="safeProbe"></div>
-<script src="border-check.js?v=20261227a"></script>
+<script src="border-check.js?v=20261228a"></script>
 </body>
 </html>
